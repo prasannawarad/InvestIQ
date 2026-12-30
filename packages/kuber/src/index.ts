@@ -171,4 +171,4 @@ export { describeRecommendation };
 export { DEFAULT_GROQ_MODEL, resolveGroqModel } from "./model";
 export { demoChatFallback, demoJargonFallback, jargonFallbackReply, kuberFallbackReply } from "./demo-responses";
 export * from "./cue-chips";
-export { readKuberChatResponse, streamKuberReply, type KuberReply, type KuberWireEvent } from "./read-chat-response";
+export { streamKuberReply, type KuberReply, type KuberWireEvent } from "./read-chat-response";

@@ -7,7 +7,7 @@ import { KuberBubble } from "../components/KuberBubble";
 import { type PanelChatMessage, KuberPanel } from "../components/KuberPanel";
 import { getOpeningGreeting } from "../lib/get-opening-greeting";
 import { collectPageContext, subscribePageContext, type PageContext } from "../lib/page-context";
-import { readKuberChatResponse } from "@investiq/kuber";
+import { kuberFallbackReply, streamKuberReply } from "@investiq/kuber";
 import {
   getBubblePosition,
   getVoiceEnabled,
@@ -46,6 +46,8 @@ function shouldInjectOnCurrentPage(): boolean {
 
   const host = current.hostname.toLowerCase();
   const port = current.port;
+  // Never read an inbox. Plasmo drops `exclude_matches`, so the script checks for itself.
+  if (host === "mail.google.com") return false;
   if ((host === "localhost" || host === "127.0.0.1") && port === "3000") return false;
   // Safety net for deployed InvestIQ pages in case APP_URL env is stale/missing.
   if (host === "invest-iq-kuber.netlify.app") return false;
@@ -280,8 +282,7 @@ function InvestiqBubbleApp({
         await audio.play().catch(teardown);
         return;
       }
-      const errBody = await response.text().catch(() => "");
-      throw new Error(errBody || `Voice request failed with ${response.status}.`);
+      throw new Error(`Voice request failed with ${response.status}.`);
     } catch {
       setMessages((previous) => {
         const patched = [
@@ -290,7 +291,7 @@ function InvestiqBubbleApp({
             id: `voice-error-${Date.now()}`,
             speaker: "kuber",
             text:
-              "Voice playback failed. Browser fallback is disabled here so Kuber stays on the configured ElevenLabs voice only.",
+              "I could not play that out loud. You can still read it here.",
           } satisfies PanelChatMessage,
         ];
         messagesRef.current = patched;
@@ -365,35 +366,29 @@ function InvestiqBubbleApp({
           }),
         });
 
-        if (!response.ok) {
-          const errBody = await response.text();
-          throw new Error(`${response.status}: ${errBody}`);
-        }
-
-        const answer = await readKuberChatResponse(response);
+        const { text, fallback } = await streamKuberReply(response);
         setMessages((previous) => {
           const withKuber = [
             ...previous,
             {
               id: `kuber-${Date.now()}`,
               speaker: "kuber",
-              text: answer,
+              text,
+              prepared: fallback,
             } satisfies PanelChatMessage,
           ];
           messagesRef.current = withKuber;
           return withKuber;
         });
-      } catch (err) {
-        const raw =
-          err instanceof Error ? err.message : typeof err === "string" ? err : "Unknown error";
-        const detail = raw.replace(/\bgsk_[\w-]+\b/gi, "…").slice(0, 320);
+      } catch {
         setMessages((previous) => {
           const patched = [
             ...previous,
             {
               id: `fallback-${Date.now()}`,
               speaker: "kuber",
-              text: `Kuber hit a problem: ${detail}. Check PLASMO_PUBLIC_APP_URL points at a running InvestIQ web app with GROQ_API_KEY set, or run pnpm dev locally.`,
+              text: kuberFallbackReply(trimmedQuestion),
+              prepared: true,
             } satisfies PanelChatMessage,
           ];
           messagesRef.current = patched;

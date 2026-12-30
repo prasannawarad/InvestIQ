@@ -218,6 +218,12 @@ export const panelStyles = {
     marginTop: "6px",
   } as CSSProperties,
 
+  preparedNote: {
+    marginTop: "4px",
+    fontSize: "11px",
+    color: colors.textMuted,
+  } as CSSProperties,
+
   speakBtn: {
     borderRadius: radii.md,
     border: `1px solid ${colors.border}`,

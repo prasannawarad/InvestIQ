@@ -1,6 +1,6 @@
 /** Calls the real route handlers in demo mode (no Supabase env). Groq is always faked. */
 import { recommendRebalance } from "@investiq/engine";
-import { readKuberChatResponse, streamKuberReply } from "@investiq/kuber";
+import { streamKuberReply } from "@investiq/kuber";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as matches } from "../app/api/engine/matches/route";
 import { POST as rebalance } from "../app/api/engine/rebalance/route";
@@ -64,7 +64,7 @@ describe("Kuber routes with no keys", () => {
 
   it("answers the extension's preflight and reader", async () => {
     expect(OPTIONS().headers.get("Access-Control-Allow-Private-Network")).toBe("true");
-    expect(await readKuberChatResponse(await chat(post({ ...ask, mode: "extension" })))).toMatch(/^Every investment/);
+    expect((await streamKuberReply(await chat(post({ ...ask, mode: "extension" })))).text).toMatch(/^Every investment/);
   });
 });
 
@@ -161,5 +161,12 @@ describe("engine routes", () => {
     expect((await scenario(post({ portfolio, scenario: "market-drop-20" }))).status).toBe(200);
     expect((await scenario(post({ portfolio, scenario: "moon" }))).status).toBe(400);
     expect((await matches(post({ filters: {} }))).status).toBe(400);
+  });
+});
+
+describe("GET /api/status", () => {
+  it("says it is in demo mode, and nothing about the user", async () => {
+    const { GET } = await import("../app/api/status/route");
+    expect(await (await GET()).json()).toEqual({ app: "investiq", demo: true, signedIn: false });
   });
 });

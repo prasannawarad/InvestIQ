@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readKuberChatResponse, streamKuberReply } from "./read-chat-response";
+import { streamKuberReply } from "./read-chat-response";
 
 /** Splits the bytes at every position to imitate awkward network chunks. */
 function sse(text: string, size = 3): Response {
@@ -34,12 +34,10 @@ describe("streamKuberReply", () => {
     expect(await streamKuberReply(Response.json({ message: "Hi", fallback: true }))).toEqual({ text: "Hi", fallback: true });
     expect(await streamKuberReply(Response.json({ message: "Too long." }, { status: 400 }))).toEqual({ text: "Too long.", fallback: true });
   });
-});
 
-describe("readKuberChatResponse", () => {
   it("never shows raw server output", async () => {
-    expect(await readKuberChatResponse(new Response("<html>gsk_secret</html>", { status: 500 }))).toMatch(/could not answer/);
-    expect(await readKuberChatResponse(new Response("", { status: 500 }))).toMatch(/could not answer/);
-    expect(await readKuberChatResponse(Response.json({ message: "Hello" }))).toBe("Hello");
+    for (const body of ["<html>gsk_secret</html>", ""]) {
+      await expect(streamKuberReply(new Response(body, { status: 500 }))).rejects.toThrow(/could not answer/);
+    }
   });
 });

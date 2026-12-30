@@ -1,105 +1,39 @@
+import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { findExtensionBuild } from "../../../../lib/extensionBuild";
 
-const execFileAsync = promisify(execFile);
+export const dynamic = "force-dynamic";
+const run = promisify(execFile);
 
-function firstExisting(candidates: string[]): Promise<string | null> {
-  return (async () => {
-    for (const p of candidates) {
-      try {
-        const st = await fs.stat(p);
-        if (st.isFile()) return p;
-      } catch {
-        // continue
-      }
-    }
-    return null;
-  })();
-}
-
-function firstExistingDir(candidates: string[]): Promise<string | null> {
-  return (async () => {
-    for (const p of candidates) {
-      try {
-        const st = await fs.stat(p);
-        if (st.isDirectory()) return p;
-      } catch {
-        // continue
-      }
-    }
-    return null;
-  })();
-}
-
+/** Zips the extension build on request, so the download is never older than the build. */
 export async function GET() {
-  const cwd = process.cwd();
-  const fileCandidates = [
-    path.resolve(cwd, "../extension/build/chrome-mv3-prod.zip"),
-    path.resolve(cwd, "../extension/build/chrome-mv3-dev.zip"),
-    path.resolve(cwd, "../../apps/extension/build/chrome-mv3-prod.zip"),
-    path.resolve(cwd, "../../apps/extension/build/chrome-mv3-dev.zip"),
-  ];
-
-  let filePath = await firstExisting(fileCandidates);
-  let isTempZip = false;
-
-  if (!filePath) {
-    const dirCandidates = [
-      path.resolve(cwd, "../extension/build/chrome-mv3-prod"),
-      path.resolve(cwd, "../extension/build/chrome-mv3-dev"),
-      path.resolve(cwd, "../../apps/extension/build/chrome-mv3-prod"),
-      path.resolve(cwd, "../../apps/extension/build/chrome-mv3-dev"),
-    ];
-
-    const buildDir = await firstExistingDir(dirCandidates);
-    if (buildDir) {
-      const zipName = `${path.basename(buildDir)}.zip`;
-      const tempZip = path.join(os.tmpdir(), `investiq-${Date.now()}-${zipName}`);
-      try {
-        await execFileAsync("zip", ["-r", "-q", tempZip, "."], { cwd: buildDir });
-        filePath = tempZip;
-        isTempZip = true;
-      } catch {
-        return Response.json(
-          {
-            message:
-              "Build folder exists but automatic zip failed. Please zip apps/extension/build/chrome-mv3-prod manually.",
-          },
-          { status: 500 },
-        );
-      }
-    }
-  }
-
-  if (!filePath) {
+  const buildDir = await findExtensionBuild();
+  if (!buildDir) {
     return Response.json(
-      {
-        message:
-          "No extension build found. Run `pnpm build:extension` first, then retry download.",
-      },
+      { message: "The extension is not available to download here. See the Extension page for how to build it." },
       { status: 404 },
     );
   }
 
-  const buf = await fs.readFile(filePath);
-  const filename = path.basename(filePath);
-
-  if (isTempZip) {
-    void fs.unlink(filePath).catch(() => {
-      // best-effort cleanup
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "investiq-extension-"));
+  const zipPath = path.join(tempDir, "extension.zip");
+  try {
+    await run("zip", ["-r", "-q", zipPath, "."], { cwd: buildDir });
+    const zip = await fs.readFile(zipPath);
+    return new Response(new Uint8Array(zip), {
+      headers: {
+        "Content-Type": "application/zip",
+        "Content-Disposition": 'attachment; filename="investiq-extension.zip"',
+        "Cache-Control": "no-store",
+      },
     });
+  } catch (error) {
+    console.warn("[extension/download]", error instanceof Error ? error.message : "failed");
+    return Response.json({ message: "We could not prepare the download. Please try again." }, { status: 500 });
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
   }
-
-  return new Response(new Uint8Array(buf), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control": "no-store",
-    },
-  });
 }
-

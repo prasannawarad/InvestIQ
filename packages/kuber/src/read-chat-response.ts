@@ -50,12 +50,3 @@ export async function streamKuberReply(
   onUpdate?.({ ...reply });
   return reply;
 }
-
-/** Buffered version that never throws. Used by the extension. */
-export async function readKuberChatResponse(response: Response): Promise<string> {
-  try {
-    return (await streamKuberReply(response)).text;
-  } catch {
-    return UNREADABLE;
-  }
-}

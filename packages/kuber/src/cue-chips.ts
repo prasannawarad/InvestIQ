@@ -7,7 +7,7 @@ export const KUBER_CUE_GROUPS: readonly KuberCueGroup[] = [
     label: "SCENARIOS",
     chips: [
       "What if markets drop 20%?",
-      "What if I need $5,000 soon?",
+      "What if I need money soon?",
       "What if inflation stays high?",
     ],
   },
