@@ -1,25 +1,34 @@
 import type { Session, User } from "@supabase/supabase-js";
 import { DEMO_USER } from "./demoUser";
 
-const DEMO_ANON_KEY = "demo-anon-key";
-const PLACEHOLDER_URL_MARKERS = ["your-project-ref.supabase.co", "placeholder.supabase.co", "example-investiq.supabase.co"];
+const PLACEHOLDER_URL_MARKERS = ["your-project-ref", "your_", "placeholder", "example-investiq", "example.com"];
+const PLACEHOLDER_KEYS = ["demo-anon-key", "your-public-anon-key"];
 const STORAGE_KEY = "investiq-local-demo-session";
 
 function looksLikeRealSupabaseUrl(url: string | undefined): boolean {
-  if (!url) return false;
-  return !PLACEHOLDER_URL_MARKERS.some((marker) => url.includes(marker));
+  const value = url?.trim();
+  if (!value || !/^https?:\/\/[^\s/]+/i.test(value)) return false;
+  return !PLACEHOLDER_URL_MARKERS.some((marker) => value.toLowerCase().includes(marker));
 }
 
 function looksLikeRealSupabaseKey(key: string | undefined): boolean {
-  if (!key) return false;
-  return key !== "your-public-anon-key" && key !== DEMO_ANON_KEY;
+  const value = key?.trim();
+  if (!value) return false;
+  return !PLACEHOLDER_KEYS.includes(value) && !value.toLowerCase().startsWith("your_");
 }
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+/** Demo mode is on when it is forced, or when Supabase has no usable URL and key. */
+export function resolveDemoMode(env: { url?: string; anonKey?: string; force?: string }): boolean {
+  if (env.force?.trim().toLowerCase() === "true") return true;
+  return !(looksLikeRealSupabaseUrl(env.url) && looksLikeRealSupabaseKey(env.anonKey));
+}
 
-export const isSupabaseConfigured = looksLikeRealSupabaseUrl(supabaseUrl) && looksLikeRealSupabaseKey(supabaseAnonKey);
-export const isLocalDemoMode = !isSupabaseConfigured;
+// Next.js inlines NEXT_PUBLIC_* only when each one is written out in full.
+export const isLocalDemoMode = resolveDemoMode({
+  url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  force: process.env.NEXT_PUBLIC_DEMO_MODE,
+});
 
 export function isDemoUserId(userId: string | null | undefined): boolean {
   return userId === DEMO_USER.uuid;

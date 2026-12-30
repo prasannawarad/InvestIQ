@@ -20,25 +20,30 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<Session | null>(() => {
-    if (!isLocalDemoMode) return null;
-    return readDemoSessionFlag() ? createDemoSession() : null;
-  });
-  const [loading, setLoading] = useState(!isLocalDemoMode);
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (isLocalDemoMode) {
-      return;
-    }
-
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (mounted) {
-        setSession(data.session ?? null);
+    // Demo sign-in lives in localStorage, so it is read after mount (reading it during render breaks hydration).
+    const initialSession = isLocalDemoMode
+      ? Promise.resolve(readDemoSessionFlag() ? createDemoSession() : null)
+      : supabase.auth.getSession().then(({ data }) => data.session ?? null);
+
+    initialSession
+      .catch(() => null)
+      .then((next) => {
+        if (!mounted) return;
+        setSession(next);
         setLoading(false);
-      }
-    });
+      });
+
+    if (isLocalDemoMode) {
+      return () => {
+        mounted = false;
+      };
+    }
 
     const {
       data: { subscription },
@@ -77,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const matchesDemoUser =
             email.trim().toLowerCase() === DEMO_USER.email.toLowerCase() && password === DEMO_USER.password;
           if (!matchesDemoUser) {
-            return { error: "Local demo mode only supports the seeded Priya Sharma credentials shown on this page." };
+            return { error: "Demo mode has one account. Use the Priya Sharma details shown on this page." };
           }
 
           writeDemoSessionFlag(true);
@@ -93,7 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const matchesDemoUser =
             email.trim().toLowerCase() === DEMO_USER.email.toLowerCase() && password === DEMO_USER.password;
           if (!matchesDemoUser) {
-            return { error: "Local demo mode is read-only. Use the seeded Priya Sharma account to continue." };
+            return { error: "Demo mode has one account. Use the Priya Sharma details shown on this page." };
           }
 
           writeDemoSessionFlag(true);
