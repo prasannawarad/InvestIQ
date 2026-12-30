@@ -2,6 +2,7 @@ import type { Portfolio, UserProfile, Goal } from "@investiq/data";
 import {
   computeFitScore,
   computeGoalImpact,
+  explainFit,
   generateMatches,
   recommendRebalance,
   simulateScenario,
@@ -186,7 +187,16 @@ function testGenerateMatches(): void {
   assert(matches[0].match_score >= matches[matches.length - 1].match_score, "matches should be sorted desc");
 }
 
+function testExplainFit(): void {
+  const holding = { ...samplePortfolio.holdings[0], asset_class: "equity" as const, weight_in_portfolio: 40 };
+  const reasons = explainFit(holding, sampleUser);
+  assert(reasons.some((r) => !r.good && r.text.includes("of your portfolio")), "a 40% position should be called out");
+  assert(explainFit({ ...holding, weight_in_portfolio: 5 }, sampleUser)[1].good, "a 5% position should be fine");
+  assert(explainFit(holding, { ...sampleUser, goals: [] }).length === 2, "no goals means no goal reason");
+}
+
 function run(): void {
+  testExplainFit();
   testSimulateScenario();
   testRecommendRebalance();
   testComputeFitScore();

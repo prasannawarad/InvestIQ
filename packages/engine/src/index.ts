@@ -422,7 +422,7 @@ export function recommendRebalance(
 // Fit score — Person 3 implements
 // ---------------------------------------------------------------------------
 
-export function computeFitScore(holding: Holding, userProfile: UserProfile): number {
+function fitParts(holding: Holding, userProfile: UserProfile) {
   const tolerance = userProfile.risk_profile.risk_tolerance;
   const desiredRisk = tolerance === "low" ? 35 : tolerance === "high" ? 75 : 55;
   const holdingRisk =
@@ -454,6 +454,11 @@ export function computeFitScore(holding: Holding, userProfile: UserProfile): num
   const diversificationFit =
     holding.sector === "diversified" || holding.asset_class === "debt" || holding.asset_class === "gold" ? 88 : 72;
 
+  return { desiredRisk, holdingRisk, riskAlignment, nearestGoalMonths, horizonFit, maxSingleHolding, concentrationFit, diversificationFit };
+}
+
+export function computeFitScore(holding: Holding, userProfile: UserProfile): number {
+  const { riskAlignment, horizonFit, concentrationFit, diversificationFit } = fitParts(holding, userProfile);
   const score =
     riskAlignment * 0.4 +
     horizonFit * 0.3 +
@@ -461,6 +466,48 @@ export function computeFitScore(holding: Holding, userProfile: UserProfile): num
     diversificationFit * 0.1;
 
   return Math.round(clamp(score, 0, 100));
+}
+
+export interface FitReason {
+  good: boolean;
+  text: string;
+}
+
+/** Why a holding scores the way it does, in plain words. Uses the same parts as `computeFitScore`. */
+export function explainFit(holding: Holding, userProfile: UserProfile): FitReason[] {
+  const parts = fitParts(holding, userProfile);
+  const months = parts.nearestGoalMonths;
+  const riskGood = parts.riskAlignment >= 80;
+  const sizeGood = parts.concentrationFit === 100;
+
+  const reasons: FitReason[] = [
+    {
+      good: riskGood,
+      text: riskGood
+        ? "Its ups and downs are close to the risk level you chose."
+        : parts.holdingRisk > parts.desiredRisk
+          ? "It usually swings more than the risk level you chose."
+          : "It is steadier than the risk level you chose, so it may also grow more slowly.",
+    },
+    {
+      good: sizeGood,
+      text: sizeGood
+        ? "It is not too big a part of your portfolio."
+        : `It is over ${parts.maxSingleHolding}% of your portfolio, so a lot depends on this one holding.`,
+    },
+  ];
+  if (Number.isFinite(months)) {
+    const years = Math.max(1, Math.round(months / 12));
+    const when = `about ${years} year${years === 1 ? "" : "s"} away`;
+    const horizonGood = parts.horizonFit >= 78;
+    reasons.push({
+      good: horizonGood,
+      text: horizonGood
+        ? `It suits your nearest goal, which is ${when}.`
+        : `Your nearest goal is ${when}, and this is not an ideal place for money you need by then.`,
+    });
+  }
+  return reasons;
 }
 
 // ---------------------------------------------------------------------------
