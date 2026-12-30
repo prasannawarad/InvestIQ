@@ -6,6 +6,7 @@ import { getUniverseCandidateBySymbol, type UniverseCandidate } from "@investiq/
 import { dataStore } from "./dataStore";
 import { addToHolding, buildPortfolioChange, round2, type PortfolioChange } from "./portfolioMath";
 import type { HoldingRow, SupabaseDashboardData } from "./supabaseData";
+import { UserError } from "./userError";
 
 function subcategoryFor(c: UniverseCandidate): string {
   if (c.asset_class === "equity") {
@@ -57,14 +58,14 @@ export function planDiscovery(
     merged.set(symbol, round2((merged.get(symbol) ?? 0) + amount));
   }
   if (merged.size === 0) {
-    throw new Error("Your basket is empty. Add at least one position first.");
+    throw new UserError("Your basket is empty. Add at least one position first.");
   }
 
   const holdings = data.holdings.map((h) => ({ ...h }));
   for (const [symbol, amountUsd] of merged) {
     const candidate = getUniverseCandidateBySymbol(symbol);
     if (!candidate) {
-      throw new Error(`We could not find "${symbol}". Reload your matches and try again.`);
+      throw new UserError(`We could not find "${symbol}". Reload your matches and try again.`);
     }
     const owned = holdings.find((h) => h.symbol === candidate.symbol);
     if (owned) addToHolding(owned, amountUsd);

@@ -14,6 +14,7 @@ import { isLocalDemoMode } from "./localDemo";
 import type { PortfolioChange } from "./portfolioMath";
 import { supabase } from "./supabase";
 import type { GoalRow, JsonRecord, ProfileRow } from "./supabaseData";
+import { UserError } from "./userError";
 
 type ProfilePatch = Partial<Pick<ProfileRow, "financial_context" | "risk_profile" | "preferences">>;
 
@@ -140,7 +141,7 @@ export const demoStore: DataStore = {
   async updateGoal(_userId, goalId, patch) {
     const data = await loadDemoDashboard();
     const current = data.goals.find((g) => g.id === goalId);
-    if (!current) throw new Error("That goal no longer exists.");
+    if (!current) throw new UserError("That goal no longer exists.");
     const row: GoalRow = { ...current, ...patch };
     saveDemoDashboard({ ...data, goals: data.goals.map((g) => (g.id === goalId ? row : g)) });
     return row;
@@ -154,10 +155,10 @@ export const demoStore: DataStore = {
 
 export const dataStore: DataStore = isLocalDemoMode ? demoStore : supabaseStore;
 
-/** Turns the first schema problem into a plain Error whose message can be shown to the user. */
+/** Turns the first schema problem into a message that can be shown to the user. */
 function check<T>(result: { success: true; data: T } | { success: false; error: ZodError }): T {
   if (result.success) return result.data;
-  throw new Error(result.error.issues[0]?.message ?? "Please check the form and try again.");
+  throw new UserError(result.error.issues[0]?.message ?? "Please check the form and try again.");
 }
 
 /** Saves the fields given and keeps the rest of the stored JSON (for example existing loans). */

@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { getDemoFixtures } from "./demoFixtures";
 import type { SupabaseDashboardData } from "./supabaseData";
+import { UserError } from "./userError";
 
 /** Bump the version when the stored shape changes; old data is then ignored. */
 export const DEMO_DATA_KEY = "investiq:demo-data:v1";
@@ -102,7 +103,7 @@ export function saveDemoDashboard(data: SupabaseDashboardData): void {
   try {
     window.localStorage.setItem(DEMO_DATA_KEY, JSON.stringify({ profile, goals, portfolio, holdings }));
   } catch {
-    throw new Error("Could not save. Your browser is blocking storage for this site.");
+    throw new UserError("Could not save. Your browser is blocking storage for this site.");
   }
 }
 
