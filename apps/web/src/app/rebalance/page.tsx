@@ -159,7 +159,7 @@ function RebalancePageContent() {
   const [commitError, setCommitError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [liveNarration, setLiveNarration] = useState<string | null>(null);
-  const { isSpeaking, speak: speakNarration, stop: stopNarration } = useKuberVoice();
+  const { voiceEnabled, isSpeaking, speak: speakNarration, stop: stopNarration } = useKuberVoice();
 
   useEffect(() => {
     if (!searchParams.has("source") && !searchParams.has("name")) return;
@@ -424,6 +424,7 @@ function RebalancePageContent() {
                 {narrationDisplay}
               </p>
             </div>
+            {voiceEnabled ? (
             <button
               type="button"
               className="shrink-0 rounded-full border px-3 py-2 text-sm font-semibold transition-colors hover:bg-white/[0.04]"
@@ -441,6 +442,7 @@ function RebalancePageContent() {
                 {isSpeaking ? "Stop voice" : "Hear Kuber"}
               </span>
             </button>
+            ) : null}
           </div>
           {mode === "Scenario" && model.scenarioProjectedTotal != null && model.scenarioName ? (
             <div className="mt-4 text-sm" style={{ color: colors.textMuted }}>

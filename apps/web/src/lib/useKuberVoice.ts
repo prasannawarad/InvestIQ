@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useAuth } from "../app/components/auth/AuthProvider";
+import { getVoiceEnabled, PREFERENCES_CHANGED } from "./dataStore";
 
 type UseKuberVoiceOptions = {
   endpoint?: string;
@@ -13,6 +15,34 @@ type UseKuberVoiceOptions = {
 const DEFAULT_FAILURE_DESCRIPTION =
   "Kuber's voice is not available right now. You can still read the reply.";
 
+/** The "Let Kuber speak out loud" setting. Listen buttons are hidden while it is off. */
+function useVoiceSetting(): boolean {
+  const { user } = useAuth();
+  const userId = user?.id;
+  const [enabled, setEnabled] = useState(true);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const read = () => {
+      getVoiceEnabled(userId).then(
+        (next) => active && setEnabled(next),
+        () => {
+          // Keep the last known value. Not being able to read the setting should not break the page.
+        },
+      );
+    };
+    read();
+    window.addEventListener(PREFERENCES_CHANGED, read);
+    return () => {
+      active = false;
+      window.removeEventListener(PREFERENCES_CHANGED, read);
+    };
+  }, [userId]);
+
+  return enabled;
+}
+
 export function useKuberVoice(options: UseKuberVoiceOptions = {}) {
   const {
     endpoint = "/api/kuber/speak",
@@ -21,6 +51,7 @@ export function useKuberVoice(options: UseKuberVoiceOptions = {}) {
     failureDescription = DEFAULT_FAILURE_DESCRIPTION,
   } = options;
 
+  const voiceEnabled = useVoiceSetting();
   const teardownRef = useRef<(() => void) | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
@@ -35,7 +66,7 @@ export function useKuberVoice(options: UseKuberVoiceOptions = {}) {
 
   const speak = useCallback(
     async (spokenText: string) => {
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined" || !voiceEnabled) return;
       stop();
       const clipped = spokenText.trim().slice(0, maxChars);
       if (!clipped) return;
@@ -82,13 +113,13 @@ export function useKuberVoice(options: UseKuberVoiceOptions = {}) {
           error instanceof Error && error.message.trim()
             ? error.message.trim()
             : failureDescription;
-        toast.error("Voice playback failed.", {
+        toast.error("Could not play this aloud.", {
           description: message.length > 220 ? failureDescription : message,
         });
       }
     },
-    [endpoint, failureDescription, maxChars, stop, timeoutMs],
+    [endpoint, failureDescription, maxChars, stop, timeoutMs, voiceEnabled],
   );
 
-  return { isSpeaking, speak, stop };
+  return { voiceEnabled, isSpeaking, speak, stop };
 }

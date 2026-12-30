@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Mic, Send, Sparkles, X } from "lucide-react";
+import { Mic, Send, Sparkles, Square, Volume2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { colors, radii, shadows, typography } from "@investiq/ui/tokens";
 import { FLOATING_KUBER_VISIBILITY, type FloatingKuberVisibilityDetail } from "../../lib/floatingKuberEvents";
@@ -20,7 +20,9 @@ import { KUBER_CUE_GROUPS, KUBER_EXTENSION_PAGE_CUES, kuberFallbackReply } from 
 import { investiqFieldStyle, investiqFilterChipStyle } from "../../lib/investiqUi";
 import { streamChat } from "../../lib/kuberClient";
 import { rebalanceHrefFromPrompt } from "../../lib/promptRouting";
+import { joinTranscript } from "../../lib/speechInput";
 import { useKuberVoice } from "../../lib/useKuberVoice";
+import { useSpeechInput } from "../../lib/useSpeechInput";
 import { useAuth } from "./auth/AuthProvider";
 
 type ChatRow = {
@@ -100,7 +102,14 @@ export function FloatingKuber() {
   const chatRef = useRef<ChatRow[]>([]);
   const chatScrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const firstName = getFirstName(user?.user_metadata?.full_name);
-  const { isSpeaking, speak: speakLine, stop: stopSpeakPlayback } = useKuberVoice();
+  const { voiceEnabled, isSpeaking, speak: speakLine, stop: stopSpeakPlayback } = useKuberVoice();
+  const typedBeforeSpeechRef = useRef("");
+  const showHeard = useCallback((heard: string) => setMessage(joinTranscript(typedBeforeSpeechRef.current, heard)), []);
+  const speech = useSpeechInput(showHeard);
+  const { cancel: cancelSpeech } = speech;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const fabRef = useRef<HTMLButtonElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   const overlayTransition = reduceMotion ? { duration: 0 } : panelTransition;
 
@@ -155,13 +164,32 @@ export function FloatingKuber() {
   }, []);
 
   useEffect(() => {
-    if (!isOpen) stopSpeakPlayback();
-  }, [isOpen, stopSpeakPlayback]);
+    if (isOpen) return;
+    stopSpeakPlayback();
+    cancelSpeech();
+  }, [isOpen, stopSpeakPlayback, cancelSpeech]);
+
+  /** Keyboard users start in the message box, close with Escape, and land back on the button. */
+  useEffect(() => {
+    if (!isOpen) {
+      if (wasOpenRef.current) fabRef.current?.focus();
+      wasOpenRef.current = false;
+      return;
+    }
+    wasOpenRef.current = true;
+    inputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen]);
 
   const submitChat = useCallback(
     async (trimmedPrompt: string) => {
       const trimmed = trimmedPrompt.trim();
       if (!trimmed || isSending) return;
+      cancelSpeech();
 
       const routed = rebalanceHrefFromPrompt(trimmed);
       if (routed) {
@@ -179,7 +207,11 @@ export function FloatingKuber() {
         chatRef.current = nextThread;
         setChatMessages(nextThread);
         setMessage("");
-        router.push(routed);
+        // Leave the line on screen long enough to read, then close so the next page can scroll.
+        window.setTimeout(() => {
+          setIsOpen(false);
+          router.push(routed);
+        }, 900);
         return;
       }
 
@@ -221,7 +253,7 @@ export function FloatingKuber() {
         setIsSending(false);
       }
     },
-    [isSending, router],
+    [isSending, router, cancelSpeech],
   );
 
   const showCueChips = !chatMessages.some((message) => message.role === "user");
@@ -338,7 +370,7 @@ export function FloatingKuber() {
                         </div>
                         <div className="flex items-center gap-1 text-[11px] opacity-90">
                           <Sparkles className="h-3 w-3 shrink-0" />
-                          <span>Guidance layer</span>
+                          <span>Your money guide</span>
                         </div>
                       </div>
                     </div>
@@ -385,10 +417,10 @@ export function FloatingKuber() {
                                       Prepared answer. Live replies are unavailable right now.
                                     </div>
                                   ) : null}
-                                  {chat.role === "kuber" ? (
+                                  {chat.role === "kuber" && voiceEnabled ? (
                                     <button
                                       type="button"
-                                      className="mt-1.5 rounded-lg px-2.5 py-1 text-[12px] font-semibold ring-1 transition-colors hover:bg-white/[0.04]"
+                                      className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-semibold ring-1 transition-colors hover:bg-white/[0.04]"
                                       style={{
                                         borderColor: colors.border,
                                         color: colors.accent,
@@ -397,7 +429,8 @@ export function FloatingKuber() {
                                       disabled={isSending}
                                       onClick={() => void speakLine(chat.content)}
                                     >
-                                      Speak
+                                      <Volume2 className="h-3.5 w-3.5" aria-hidden />
+                                      Listen
                                     </button>
                                   ) : null}
                                 </div>
@@ -453,33 +486,69 @@ export function FloatingKuber() {
                     }}
                   >
                     <div className="mb-2 flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-1 disabled:cursor-not-allowed disabled:opacity-40"
-                        style={{
-                          backgroundColor: colors.surface,
-                          borderColor: colors.border,
-                        }}
-                        aria-label="Speak last Kuber reply"
-                        title={isSpeaking ? "Stop the active Kuber voice playback" : "Read the latest Kuber reply aloud"}
-                        disabled={!lastKuberReply || isSending}
-                        onClick={() => {
-                          if (isSpeaking) {
+                      {speech.supported ? (
+                        <button
+                          type="button"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-1 disabled:cursor-not-allowed disabled:opacity-40"
+                          style={{
+                            backgroundColor: speech.listening ? colors.accent : colors.surface,
+                            borderColor: colors.border,
+                          }}
+                          aria-label={speech.listening ? "Stop listening" : "Speak your question"}
+                          aria-pressed={speech.listening}
+                          title={speech.listening ? "Stop listening" : "Speak your question"}
+                          disabled={isSending}
+                          onClick={() => {
+                            if (speech.listening) {
+                              speech.stop();
+                              return;
+                            }
                             stopSpeakPlayback();
-                            return;
-                          }
-                          if (lastKuberReply) void speakLine(lastKuberReply);
-                        }}
-                      >
-                        <Mic className="h-4 w-4" style={{ color: colors.accent }} />
-                      </button>
+                            typedBeforeSpeechRef.current = message;
+                            speech.start();
+                          }}
+                        >
+                          <Mic className="h-4 w-4" style={{ color: speech.listening ? colors.onAccent : colors.accent }} />
+                        </button>
+                      ) : null}
+                      {voiceEnabled ? (
+                        <button
+                          type="button"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-1 disabled:cursor-not-allowed disabled:opacity-40"
+                          style={{
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                          }}
+                          aria-label={isSpeaking ? "Stop reading aloud" : "Read the last reply aloud"}
+                          title={isSpeaking ? "Stop reading aloud" : "Read the last reply aloud"}
+                          disabled={!lastKuberReply || isSending}
+                          onClick={() => {
+                            if (isSpeaking) {
+                              stopSpeakPlayback();
+                              return;
+                            }
+                            if (lastKuberReply) void speakLine(lastKuberReply);
+                          }}
+                        >
+                          {isSpeaking ? (
+                            <Square className="h-4 w-4" style={{ color: colors.accent }} />
+                          ) : (
+                            <Volume2 className="h-4 w-4" style={{ color: colors.accent }} />
+                          )}
+                        </button>
+                      ) : null}
                       <input
+                        ref={inputRef}
                         type="text"
                         name="floating-kuber-message"
                         id="floating-kuber-message"
                         value={message}
-                        onChange={(event) => setMessage(event.target.value)}
-                        placeholder="Ask Kuber…"
+                        onChange={(event) => {
+                          cancelSpeech();
+                          setMessage(event.target.value);
+                        }}
+                        aria-label="Your question for Kuber"
+                        placeholder={speech.listening ? "Listening…" : "Ask Kuber…"}
                         className="flex-1 rounded-full outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-[var(--investiq-accent)]/40"
                         style={{
                           ...investiqFieldStyle(),
@@ -512,12 +581,20 @@ export function FloatingKuber() {
                         )}
                       </button>
                     </div>
+                    <p
+                      className={speech.error ? "mb-2 text-xs" : "sr-only"}
+                      role="status"
+                      style={{ color: colors.amber }}
+                    >
+                      {speech.error ?? (speech.listening ? "Listening" : "")}
+                    </p>
                     <Link
                       href="/Kuber"
+                      onClick={() => setIsOpen(false)}
                       className="inline-flex items-center gap-1 text-xs font-medium hover:underline"
                       style={{ color: colors.accent }}
                     >
-                      Open full Kuber workspace →
+                      Find new investments with Kuber →
                     </Link>
                   </div>
                 </motion.div>
@@ -552,6 +629,7 @@ export function FloatingKuber() {
 
           {/* FAB button */}
           <button
+            ref={fabRef}
             type="button"
             onClick={() => setIsOpen(true)}
             className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full ring-[3px] transition-[filter] duration-200 hover:brightness-110 active:scale-[0.97]"
