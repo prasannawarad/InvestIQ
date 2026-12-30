@@ -428,7 +428,7 @@ export function FloatingKuber() {
                                   {chat.role === "kuber" && voiceEnabled ? (
                                     <button
                                       type="button"
-                                      className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-semibold ring-1 transition-colors hover:bg-white/[0.04]"
+                                      className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-semibold border transition-colors hover:bg-white/[0.04]"
                                       style={{
                                         borderColor: colors.border,
                                         color: colors.accent,
@@ -463,7 +463,7 @@ export function FloatingKuber() {
                                       key={chip}
                                       type="button"
                                       disabled={isSending}
-                                      className="ring-1 transition-transform hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+                                      className="transition-transform hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
                                       style={{
                                         ...investiqFilterChipStyle(false),
                                         fontSize: "12px",
@@ -497,7 +497,7 @@ export function FloatingKuber() {
                       {speech.supported ? (
                         <button
                           type="button"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-1 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border disabled:cursor-not-allowed disabled:opacity-40"
                           style={{
                             backgroundColor: speech.listening ? colors.accent : colors.surface,
                             borderColor: colors.border,
@@ -522,7 +522,7 @@ export function FloatingKuber() {
                       {voiceEnabled ? (
                         <button
                           type="button"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-1 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border disabled:cursor-not-allowed disabled:opacity-40"
                           style={{
                             backgroundColor: colors.surface,
                             borderColor: colors.border,

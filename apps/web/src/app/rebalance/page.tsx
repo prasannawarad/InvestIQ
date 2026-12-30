@@ -85,10 +85,6 @@ const scenarioOptions: Array<{ key: ScenarioName; label: string }> = [
 
 const scenarioStepOrder = scenarioOptions.map((o) => o.key);
 
-function scenarioLabel(name: ScenarioName): string {
-  return scenarioOptions.find((option) => option.key === name)?.label ?? name;
-}
-
 function isScenarioName(value: string): value is ScenarioName {
   return scenarioOptions.some((option) => option.key === value);
 }
@@ -435,7 +431,7 @@ function RebalancePageContent() {
           </div>
           {mode === "Scenario" && model.scenarioProjectedTotal != null && model.scenarioName ? (
             <div className="mt-4 text-sm" style={{ color: colors.textMuted }}>
-              {`${scenarioLabel(model.scenarioName)} If you did nothing, your portfolio would be worth about ${formatUsd(model.scenarioProjectedTotal)}. The plan below starts from today and gets you better prepared.`}
+              The plan below starts from your portfolio today and gets you better prepared.
             </div>
           ) : null}
         </section>

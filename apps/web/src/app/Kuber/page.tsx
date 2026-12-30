@@ -285,23 +285,23 @@ export default function KuberPage() {
   return (
     <main className="min-h-screen md:ml-60">
       <div
-        className="sticky top-[61px] z-30 flex items-center justify-between border-b px-4 py-3 sm:px-6 md:top-0 md:px-8"
+        className="sticky top-[61px] z-30 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-3 sm:px-6 md:top-0 md:px-8"
         style={{
           backgroundColor: status === "standby" ? colors.surfaceElevated : colors.accent,
           borderColor: colors.border,
         }}
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-          <div className="flex items-center gap-3">
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+          <div className="flex flex-wrap items-center gap-x-3">
             <span className="text-sm font-semibold" style={{ color: status === "standby" ? colors.text : colors.onAccent }}>
               {status === "standby" ? "Ready" : "Your search"}
             </span>
             {status === "standby" ? (
-              <span className="truncate text-sm" style={{ color: colors.textMuted }}>
+              <span className="text-sm" style={{ color: colors.textMuted }}>
                 · Choose your filters to start
               </span>
             ) : (
-              <span className="truncate text-sm" style={{ color: `${colors.onAccent}e6` }}>
+              <span className="text-sm" style={{ color: `${colors.onAccent}e6` }}>
                 · {basket.length} holding{basket.length === 1 ? "" : "s"} in basket · {formatUsd(used)} of {formatUsd(budget)} used · {formatUsd(remaining)} left
               </span>
             )}

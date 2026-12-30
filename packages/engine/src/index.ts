@@ -178,6 +178,8 @@ function splitTradeAmount(totalAmount: number, targets: TradeTarget[]): Array<{ 
   return legs;
 }
 
+const PLAIN_NAMES: Record<KnownAssetClass, string> = { equity: "stocks", debt: "bonds", gold: "gold", cash: "cash" };
+
 function tradeAssetClass(symbol: string, portfolio: Portfolio): KnownAssetClass {
   const holding = portfolio.holdings.find((item) => item.symbol === symbol);
   if (!holding) {
@@ -308,7 +310,7 @@ export function recommendRebalance(
         symbol: firstTarget.symbol,
         name: firstTarget.name,
         amount_usd: amount,
-        reason: `Add new money to improve ${item.assetClass} balance without selling current holdings.`,
+        reason: `You have less in ${PLAIN_NAMES[item.assetClass]} than your plan, so new money goes there and nothing is sold.`,
       });
     }
   } else {
@@ -344,8 +346,8 @@ export function recommendRebalance(
           name: leg.name,
           amount_usd: leg.amount,
           reason: source === "panic"
-            ? `Trim ${item.assetClass} gradually to reduce downside risk.`
-            : `Trim overweight ${item.assetClass} back toward target.`,
+            ? `A small step back from ${PLAIN_NAMES[item.assetClass]}, so a further fall would hurt less.`
+            : `You have more in ${PLAIN_NAMES[item.assetClass]} than this plan calls for. Selling a little brings it closer.`,
         });
       }
     }
@@ -363,8 +365,8 @@ export function recommendRebalance(
           amount_usd: leg.amount,
           reason:
             source === "scenario"
-              ? `Restore ${item.assetClass} allocation after scenario stress.`
-              : `Refill underweight ${item.assetClass} toward target.`,
+              ? `More in ${PLAIN_NAMES[item.assetClass]} would help cushion you if this happened.`
+              : `You have less in ${PLAIN_NAMES[item.assetClass]} than your plan calls for. Buying a little brings it closer.`,
         });
       }
     }
@@ -773,11 +775,15 @@ export function generateMatches(
     score = clamp(score, 0, 100);
 
     const why = [
-      industryScore >= 80 ? "Industry preference match" : "Adds sector diversification",
-      riskScore >= 80 ? "Aligned with your risk profile" : "Risk level is within acceptable range",
+      industryScore >= 80 ? "In an industry you picked" : "Spreads your money across more industries",
+      riskScore >= 80
+        ? "Fits your comfort with risk"
+        : riskScore >= 60
+          ? "A little outside your usual comfort with risk"
+          : "Well outside your usual comfort with risk",
       (underweights[candidate.asset_class] ?? 0) > 0
-        ? `Fills your ${candidate.asset_class} allocation gap`
-        : "Complements your existing allocation",
+        ? `You have less in ${PLAIN_NAMES[candidate.asset_class]} than your plan calls for`
+        : `You already have enough in ${PLAIN_NAMES[candidate.asset_class]} for your plan`,
     ];
 
     return {

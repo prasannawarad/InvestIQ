@@ -34,8 +34,10 @@ export function GoalForm({
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<FormErrors<GoalInput>>({});
   const [saving, setSaving] = useState(false);
-  const set = (key: keyof GoalFormValues) => (event: { target: { value: string } }) =>
+  const set = (key: keyof GoalFormValues) => (event: { target: { value: string } }) => {
     setForm((current) => ({ ...current, [key]: event.target.value }));
+    setErrors((current) => ({ ...current, [key]: undefined }));
+  };
 
   async function submit(event: FormEvent) {
     event.preventDefault();

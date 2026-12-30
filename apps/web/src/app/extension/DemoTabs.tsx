@@ -86,17 +86,19 @@ export function DemoTabs() {
           {demo.caption}
         </p>
         <div className="grid gap-6 lg:grid-cols-2">
-          <Browser address={demo.address} label="Before: the page with Kuber's button">
+          <Browser address={demo.address} label={demo.chat ? "The page with Kuber's button" : "Your inbox, with no Kuber button"}>
             {demo.page}
             {demo.chat ? <KuberButton /> : null}
           </Browser>
-          <Browser address={demo.address} label={demo.chat ? "After: Kuber open on the page" : "After: nothing changes"}>
-            {demo.page}
-            {demo.chat ? <KuberPanel chat={demo.chat} /> : null}
-          </Browser>
+          {demo.chat ? (
+            <Browser address={demo.address} label="The same page with Kuber open">
+              {demo.page}
+              <KuberPanel chat={demo.chat} />
+            </Browser>
+          ) : null}
         </div>
         <p className="mt-3 text-xs" style={{ color: colors.textMuted }}>
-          Drawings, not screenshots. The replies are examples based on the demo portfolio.
+          Drawings, not screenshots.{demo.chat ? " The replies are examples based on the demo portfolio." : ""}
         </p>
       </div>
     </>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
+import { Cell, Pie, PieChart } from "recharts";
 import { colors } from "@investiq/ui/tokens";
 import type { DiscoveryBasketLine } from "../../lib/applyDiscoveryCommit";
 import { ASSET_KEYS, ASSET_NAMES, previewBasket, type AssetKey } from "../../lib/discovery";
@@ -52,8 +52,7 @@ export function ReviewDialog({
       </p>
       <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row">
         <div className="h-[150px] w-[150px] shrink-0" aria-hidden>
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
+            <PieChart width={150} height={150}>
               <Pie
                 data={ASSET_KEYS.map((key) => ({ name: ASSET_NAMES[key], value: after[key], key }))}
                 dataKey="value"
@@ -67,7 +66,6 @@ export function ReviewDialog({
                 ))}
               </Pie>
             </PieChart>
-          </ResponsiveContainer>
         </div>
         <ul className="w-full space-y-2 text-sm">
           {ASSET_KEYS.map((key) => (

@@ -60,6 +60,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       {showChrome ? <Sidebar /> : null}
       {children}
+      {/* Room to scroll the last controls clear of the Kuber button on phones. */}
+      {showChrome ? <div aria-hidden className="h-20 md:hidden" /> : null}
       {showChrome ? <FloatingKuber /> : null}
     </>
   );

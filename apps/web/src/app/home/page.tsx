@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
-import { toast } from "sonner";
 import { colors, typography } from "@investiq/ui/tokens";
 import { investiqButtonStyle, investiqCardStyle, investiqFilterChipStyle, investiqOutlineCtaStyle } from "../../lib/investiqUi";
 import { HoldingCard } from "../components/HoldingCard";
@@ -92,20 +91,6 @@ function connectorFor(event: MarketEventRow | undefined, data: SupabaseDashboard
 export default function HomePage() {
   const { data, failed } = useDashboard();
   const [period, setPeriod] = useState("1Y");
-  const firstName = data?.profile.name.split(/\s+/)[0] ?? "";
-
-  useEffect(() => {
-    if (!firstName) return;
-    try {
-      const key = "investiq-home-celebrate";
-      if (sessionStorage.getItem(key)) return;
-      sessionStorage.setItem(key, "1");
-      toast.success(`Welcome back, ${firstName}.`);
-    } catch {
-      /* sessionStorage unavailable */
-    }
-  }, [firstName]);
-
   if (!data) {
     return (
       <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
@@ -122,6 +107,7 @@ export default function HomePage() {
   const totalValue = portfolio.summary.total_value;
   const dayChange = describeDayChange(portfolio.summary.day_change_value, portfolio.summary.day_change_percent);
   const events = data.marketEvents.slice(0, 2);
+  const firstName = data.profile.name.split(/\s+/)[0] || "there";
   const greeting = getTimeGreeting();
   const chartData = buildJourneyDataForPeriod(totalValue, period);
   const gain = periodGainLabel(totalValue, period);

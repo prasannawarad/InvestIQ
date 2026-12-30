@@ -66,7 +66,7 @@ export function PortfolioStatDeck({
     <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
       <motion.div variants={cardVariants} custom={0} initial="hidden" animate="show">
         <div
-          className="relative overflow-hidden p-6 ring-1"
+          className="relative overflow-hidden p-6"
           style={{
             ...investiqCardStyle(),
             borderColor: `${colors.border}cc`,
@@ -99,7 +99,7 @@ export function PortfolioStatDeck({
 
       <motion.div variants={cardVariants} custom={1} initial="hidden" animate="show">
         <div
-          className="relative overflow-hidden p-6 ring-1"
+          className="relative overflow-hidden p-6"
           style={{
             ...investiqCardStyle(),
             borderColor: `${colors.border}cc`,
@@ -126,7 +126,7 @@ export function PortfolioStatDeck({
 
       <motion.div variants={cardVariants} custom={2} initial="hidden" animate="show">
         <div
-          className="relative overflow-hidden p-6 ring-1"
+          className="relative overflow-hidden p-6"
           style={{
             ...investiqCardStyle(),
             borderColor: `${colors.border}cc`,

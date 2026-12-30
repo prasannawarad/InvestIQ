@@ -32,7 +32,7 @@ export function ScenarioLiveSlider({
 
   return (
     <div
-      className="rounded-2xl p-6 ring-1"
+      className="rounded-2xl border p-5 sm:p-6"
       style={{
         background: `linear-gradient(135deg, ${colors.surface} 0%, ${colors.cardBg} 72%)`,
         borderColor: `${colors.accent}28`,
@@ -52,7 +52,7 @@ export function ScenarioLiveSlider({
           initial={{ opacity: 0.45, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28 }}
-          className="max-w-[14rem] text-right"
+          className="max-w-[14rem] sm:text-right"
         >
           <div className="text-[11px] uppercase tracking-wide" style={{ color: colors.textMuted }}>
             If you did nothing
@@ -81,7 +81,7 @@ export function ScenarioLiveSlider({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <PreviewStat label="Your portfolio today" formatted={formatUsd(portfolioTotalUsd)} />
-        <PreviewStat label="Change" formatted={projectedTotalUsd === undefined ? "…" : formatUsd(projectedTotalUsd - portfolioTotalUsd)} />
+        <PreviewStat label="Change" formatted={projectedTotalUsd === undefined ? "…" : formatUsd(Math.round(projectedTotalUsd) - Math.round(portfolioTotalUsd))} />
       </div>
     </div>
   );
@@ -89,7 +89,7 @@ export function ScenarioLiveSlider({
 
 function PreviewStat({ label, formatted }: { label: string; formatted: string }) {
   return (
-    <motion.div layout className="rounded-xl px-4 py-3 ring-1" style={{ borderColor: colors.border, backgroundColor: colors.surfaceElevated }}>
+    <motion.div layout className="rounded-xl border px-4 py-3" style={{ borderColor: colors.border, backgroundColor: colors.surfaceElevated }}>
       <div className="mb-1 text-xs" style={{ color: colors.textMuted }}>
         {label}
       </div>

@@ -86,7 +86,10 @@ export function FinancialSection({
                 inputMode={key === "dependents" ? "numeric" : "decimal"}
                 value={form[key]}
                 error={errors[key]}
-                onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+                onChange={(event) => {
+                  setForm({ ...form, [key]: event.target.value });
+                  setErrors({ ...errors, [key]: undefined });
+                }}
               />
             ))}
           </div>
