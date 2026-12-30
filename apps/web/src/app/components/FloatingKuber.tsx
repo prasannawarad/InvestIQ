@@ -16,7 +16,7 @@ import { Mic, Send, Sparkles, Square, Volume2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { colors, radii, shadows, typography } from "@investiq/ui/tokens";
 import { FLOATING_KUBER_VISIBILITY, type FloatingKuberVisibilityDetail } from "../../lib/floatingKuberEvents";
-import { KUBER_CUE_GROUPS, KUBER_EXTENSION_PAGE_CUES, kuberFallbackReply } from "@investiq/kuber";
+import { KUBER_CUE_GROUPS, kuberFallbackReply } from "@investiq/kuber";
 import { investiqFieldStyle, investiqFilterChipStyle } from "../../lib/investiqUi";
 import { streamChat } from "../../lib/kuberClient";
 import { rebalanceHrefFromPrompt } from "../../lib/promptRouting";
@@ -81,7 +81,6 @@ function toApiTurns(rows: ChatRow[]): { role: "user" | "assistant"; content: str
     .slice(-12);
 }
 
-const FLOATING_KUBER_CUE_GROUPS = [...KUBER_CUE_GROUPS, KUBER_EXTENSION_PAGE_CUES];
 
 const HINT_MESSAGES = [
   "How's your portfolio today?",
@@ -167,9 +166,10 @@ export function FloatingKuber() {
   useEffect(() => {
     const question = new URLSearchParams(window.location.search).get("ask");
     if (!question) return;
-    router.replace(pathname);
+    // Not router.replace: Next drops it while the page is still loading.
+    window.history.replaceState(null, "", pathname);
     window.dispatchEvent(new CustomEvent("investiq:open-kuber", { detail: { prompt: question.slice(0, 200) } }));
-  }, [pathname, router]);
+  }, [pathname]);
 
   useEffect(() => {
     if (isOpen) return;
@@ -452,7 +452,7 @@ export function FloatingKuber() {
                             className="border-t pt-4"
                             style={{ borderColor: colors.border }}
                           >
-                            {FLOATING_KUBER_CUE_GROUPS.map((group) => (
+                            {KUBER_CUE_GROUPS.map((group) => (
                               <div key={group.label} className="mb-4 last:mb-0">
                                 <div className="mb-2 text-xs uppercase tracking-wide" style={{ color: colors.textMuted }}>
                                   {group.label}
