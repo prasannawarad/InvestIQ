@@ -20,7 +20,7 @@ type ProfilePatch = Partial<Pick<ProfileRow, "financial_context" | "risk_profile
 
 export interface DataStore {
   commitPortfolio(change: PortfolioChange): Promise<void>;
-  getFinancialContext(userId: string): Promise<JsonRecord>;
+  getProfileField(userId: string, field: "financial_context" | "preferences"): Promise<JsonRecord>;
   updateProfile(userId: string, patch: ProfilePatch): Promise<void>;
   insertGoal(userId: string, goal: GoalInput): Promise<GoalRow>;
   updateGoal(userId: string, goalId: string, patch: Partial<GoalInput>): Promise<GoalRow>;
@@ -73,10 +73,10 @@ export const supabaseStore: DataStore = {
     }
   },
 
-  async getFinancialContext(userId) {
-    const { data, error } = await supabase.from("profiles").select("financial_context").eq("id", userId).single();
+  async getProfileField(userId, field) {
+    const { data, error } = await supabase.from("profiles").select(field).eq("id", userId).single();
     if (error) throw new Error(error.message);
-    return (data.financial_context ?? {}) as JsonRecord;
+    return ((data as Record<string, unknown>)[field] ?? {}) as JsonRecord;
   },
 
   async updateProfile(userId, patch) {
@@ -121,8 +121,8 @@ export const demoStore: DataStore = {
     });
   },
 
-  async getFinancialContext() {
-    return (await loadDemoDashboard()).profile.financial_context;
+  async getProfileField(_userId, field) {
+    return (await loadDemoDashboard()).profile[field];
   },
 
   async updateProfile(_userId, patch) {
@@ -164,7 +164,7 @@ function check<T>(result: { success: true; data: T } | { success: false; error: 
 /** Saves the fields given and keeps the rest of the stored JSON (for example existing loans). */
 export async function updateFinancialContext(userId: string, patch: Partial<FinancialContextInput>): Promise<void> {
   const clean = check(FinancialContextInputSchema.partial().safeParse(patch));
-  const current = await dataStore.getFinancialContext(userId);
+  const current = await dataStore.getProfileField(userId, "financial_context");
   await dataStore.updateProfile(userId, { financial_context: { ...current, ...clean } });
 }
 
@@ -173,6 +173,23 @@ export async function savePreferences(
   next: { preferences: JsonRecord; risk_profile: JsonRecord },
 ): Promise<void> {
   await dataStore.updateProfile(userId, next);
+  announcePreferencesChange();
+}
+
+/** Lets open pages, such as the Kuber widget, pick up a changed preference without a reload. */
+export const PREFERENCES_CHANGED = "investiq:preferences-changed";
+
+export function announcePreferencesChange(): void {
+  if (typeof window !== "undefined") window.dispatchEvent?.(new Event(PREFERENCES_CHANGED));
+}
+
+export function isVoiceEnabled(preferences: JsonRecord): boolean {
+  const value = preferences.kuber_voice_enabled;
+  return value !== false && value !== "false" && value !== "0";
+}
+
+export async function getVoiceEnabled(userId: string): Promise<boolean> {
+  return isVoiceEnabled(await dataStore.getProfileField(userId, "preferences"));
 }
 
 export async function addGoal(userId: string, goal: GoalInput): Promise<GoalRow> {

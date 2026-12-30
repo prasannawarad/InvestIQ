@@ -3,7 +3,7 @@ import { recommendRebalance } from "@investiq/engine";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { applyDiscoveryCommit } from "./applyDiscoveryCommit";
 import { applyRebalanceCommit } from "./applyRebalanceCommit";
-import { addGoal, deleteGoal, savePreferences, updateFinancialContext, updateGoal } from "./dataStore";
+import { addGoal, deleteGoal, getVoiceEnabled, savePreferences, updateFinancialContext, updateGoal } from "./dataStore";
 import { DEMO_DATA_KEY, resetDemoData } from "./demoStore";
 import { DEMO_USER } from "./demoUser";
 import { mapDashboardToPortfolio } from "./engineAdapter";
@@ -32,6 +32,14 @@ const goal = {
 } as const;
 
 describe("demo storage", () => {
+  it("has voice on until the user turns it off, and again after a reset", async () => {
+    expect(await getVoiceEnabled(uid)).toBe(true);
+    await savePreferences(uid, { preferences: { kuber_voice_enabled: false }, risk_profile: {} });
+    expect(await getVoiceEnabled(uid)).toBe(false);
+    resetDemoData();
+    expect(await getVoiceEnabled(uid)).toBe(true);
+  });
+
   it("keeps a rebalance and keeps weights, totals and allocation consistent", async () => {
     const before = await load();
     const portfolio = mapDashboardToPortfolio(before);
