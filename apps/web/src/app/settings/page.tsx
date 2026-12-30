@@ -3,6 +3,7 @@
 import { colors, radii, typography } from "@investiq/ui/tokens";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { savePreferences } from "../../lib/dataStore";
 import { supabase } from "../../lib/supabase";
 import type { JsonRecord } from "../../lib/supabaseData";
 import { getDashboardData } from "../../lib/supabaseData";
@@ -149,16 +150,13 @@ export default function SettingsPage() {
         risk_tolerance: bands.tolerance,
       };
 
-      const { error } = await supabase.from("profiles").update({ preferences: prefs, risk_profile: risk_payload }).eq("id", uid);
-
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
+      await savePreferences(uid, { preferences: prefs, risk_profile: risk_payload });
 
       baselinePreferences.current = prefs;
       baselineRisk.current = risk_payload;
       toast.success("Settings saved.", { description: "Kuber picks up tone and risk on your next message." });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save settings.");
     } finally {
       setSaving(false);
     }
@@ -248,7 +246,7 @@ export default function SettingsPage() {
             <div className="flex items-center justify-between p-6" style={{ borderRadius: radii.lg, border: `1px solid ${colors.border}`, backgroundColor: colors.cardBg }}>
               <div>
                 <div style={{ color: colors.text }}>Let Kuber speak out loud</div>
-                <div className="text-sm" style={{ color: colors.textMuted }}>Stored with your Supabase profile for this demo.</div>
+                <div className="text-sm" style={{ color: colors.textMuted }}>Saved with your profile.</div>
               </div>
               <input type="checkbox" checked={voice} onChange={(event) => setVoice(event.target.checked)} />
             </div>

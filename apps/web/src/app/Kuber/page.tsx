@@ -248,7 +248,7 @@ export default function KuberPage() {
         dash,
         basket.map((b) => ({ symbol: b.id, amount_usd: b.amount })),
       );
-      toast.success("Discovery saved to your portfolio.", { description: "Supabase holdings updated — Kubers pulls them on refresh." });
+      toast.success("Discovery saved to your portfolio.", { description: "Your new holdings are on the home page." });
       setBasket([]);
       setMatches([]);
       setStatus("standby");

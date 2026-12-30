@@ -1,0 +1,188 @@
+/**
+ * The one place that knows where data is saved: Supabase, or this browser in demo mode.
+ * Pages call the helpers at the bottom and never branch on demo mode themselves.
+ */
+import {
+  FinancialContextInputSchema,
+  GoalInputSchema,
+  type FinancialContextInput,
+  type GoalInput,
+} from "@investiq/data";
+import type { ZodError } from "zod";
+import { loadDemoDashboard, saveDemoDashboard } from "./demoStore";
+import { isLocalDemoMode } from "./localDemo";
+import type { PortfolioChange } from "./portfolioMath";
+import { supabase } from "./supabase";
+import type { GoalRow, JsonRecord, ProfileRow } from "./supabaseData";
+
+type ProfilePatch = Partial<Pick<ProfileRow, "financial_context" | "risk_profile" | "preferences">>;
+
+export interface DataStore {
+  commitPortfolio(change: PortfolioChange): Promise<void>;
+  getFinancialContext(userId: string): Promise<JsonRecord>;
+  updateProfile(userId: string, patch: ProfilePatch): Promise<void>;
+  insertGoal(userId: string, goal: GoalInput): Promise<GoalRow>;
+  updateGoal(userId: string, goalId: string, patch: Partial<GoalInput>): Promise<GoalRow>;
+  deleteGoal(userId: string, goalId: string): Promise<void>;
+}
+
+const GOAL_COLUMNS =
+  "id,user_id,external_goal_id,name,target_amount,current_progress,target_date,priority,flexibility";
+
+/** RLS hides rows instead of failing, so a write that must hit one row asks for that row back. */
+function firstError(...results: Array<{ error: { message: string } | null }>): void {
+  for (const { error } of results) if (error) throw new Error(error.message);
+}
+
+export const supabaseStore: DataStore = {
+  async commitPortfolio(change) {
+    const { updated_at } = change.portfolio;
+    firstError(
+      await supabase
+        .from("portfolios")
+        .update(change.portfolio)
+        .eq("id", change.portfolioId)
+        .eq("user_id", change.userId),
+    );
+    for (const id of change.removedIds) {
+      firstError(await supabase.from("holdings").delete().eq("id", id).eq("user_id", change.userId));
+    }
+    for (const h of change.updated) {
+      firstError(
+        await supabase
+          .from("holdings")
+          .update({
+            quantity: h.quantity,
+            current_value: h.current_value,
+            unrealized_pnl: h.unrealized_pnl,
+            unrealized_pnl_percent: h.unrealized_pnl_percent,
+            weight_in_portfolio: h.weight_in_portfolio,
+            updated_at,
+          })
+          .eq("id", h.id)
+          .eq("user_id", h.user_id),
+      );
+    }
+    for (const h of change.inserted) {
+      firstError(
+        await supabase
+          .from("holdings")
+          .insert({ ...h, metadata: h.metadata ?? {}, created_at: updated_at, updated_at }),
+      );
+    }
+  },
+
+  async getFinancialContext(userId) {
+    const { data, error } = await supabase.from("profiles").select("financial_context").eq("id", userId).single();
+    if (error) throw new Error(error.message);
+    return (data.financial_context ?? {}) as JsonRecord;
+  },
+
+  async updateProfile(userId, patch) {
+    firstError(await supabase.from("profiles").update(patch).eq("id", userId).select("id").single());
+  },
+
+  async insertGoal(userId, goal) {
+    const { data, error } = await supabase
+      .from("goals")
+      .insert({ ...goal, user_id: userId, external_goal_id: `g_${crypto.randomUUID()}` })
+      .select(GOAL_COLUMNS)
+      .single();
+    if (error) throw new Error(error.message);
+    return data as GoalRow;
+  },
+
+  async updateGoal(userId, goalId, patch) {
+    const { data, error } = await supabase
+      .from("goals")
+      .update(patch)
+      .eq("id", goalId)
+      .eq("user_id", userId)
+      .select(GOAL_COLUMNS)
+      .single();
+    if (error) throw new Error(error.message);
+    return data as GoalRow;
+  },
+
+  async deleteGoal(userId, goalId) {
+    firstError(await supabase.from("goals").delete().eq("id", goalId).eq("user_id", userId));
+  },
+};
+
+export const demoStore: DataStore = {
+  async commitPortfolio(change) {
+    const data = await loadDemoDashboard();
+    const { as_of, summary, allocation } = change.portfolio;
+    saveDemoDashboard({
+      ...data,
+      portfolio: { ...data.portfolio, as_of, summary, allocation },
+      holdings: [...change.updated, ...change.inserted],
+    });
+  },
+
+  async getFinancialContext() {
+    return (await loadDemoDashboard()).profile.financial_context;
+  },
+
+  async updateProfile(_userId, patch) {
+    const data = await loadDemoDashboard();
+    saveDemoDashboard({ ...data, profile: { ...data.profile, ...patch } });
+  },
+
+  async insertGoal(userId, goal) {
+    const data = await loadDemoDashboard();
+    const id = crypto.randomUUID();
+    const row: GoalRow = { ...goal, id, user_id: userId, external_goal_id: `g_${id}` };
+    saveDemoDashboard({ ...data, goals: [...data.goals, row] });
+    return row;
+  },
+
+  async updateGoal(_userId, goalId, patch) {
+    const data = await loadDemoDashboard();
+    const current = data.goals.find((g) => g.id === goalId);
+    if (!current) throw new Error("That goal no longer exists.");
+    const row: GoalRow = { ...current, ...patch };
+    saveDemoDashboard({ ...data, goals: data.goals.map((g) => (g.id === goalId ? row : g)) });
+    return row;
+  },
+
+  async deleteGoal(_userId, goalId) {
+    const data = await loadDemoDashboard();
+    saveDemoDashboard({ ...data, goals: data.goals.filter((g) => g.id !== goalId) });
+  },
+};
+
+export const dataStore: DataStore = isLocalDemoMode ? demoStore : supabaseStore;
+
+/** Turns the first schema problem into a plain Error whose message can be shown to the user. */
+function check<T>(result: { success: true; data: T } | { success: false; error: ZodError }): T {
+  if (result.success) return result.data;
+  throw new Error(result.error.issues[0]?.message ?? "Please check the form and try again.");
+}
+
+/** Saves the fields given and keeps the rest of the stored JSON (for example existing loans). */
+export async function updateFinancialContext(userId: string, patch: Partial<FinancialContextInput>): Promise<void> {
+  const clean = check(FinancialContextInputSchema.partial().safeParse(patch));
+  const current = await dataStore.getFinancialContext(userId);
+  await dataStore.updateProfile(userId, { financial_context: { ...current, ...clean } });
+}
+
+export async function savePreferences(
+  userId: string,
+  next: { preferences: JsonRecord; risk_profile: JsonRecord },
+): Promise<void> {
+  await dataStore.updateProfile(userId, next);
+}
+
+export async function addGoal(userId: string, goal: GoalInput): Promise<GoalRow> {
+  return dataStore.insertGoal(userId, check(GoalInputSchema.safeParse(goal)));
+}
+
+/** `goalId` is `GoalRow.id`, not `external_goal_id`. */
+export async function updateGoal(userId: string, goalId: string, patch: Partial<GoalInput>): Promise<GoalRow> {
+  return dataStore.updateGoal(userId, goalId, check(GoalInputSchema.partial().safeParse(patch)));
+}
+
+export async function deleteGoal(userId: string, goalId: string): Promise<void> {
+  await dataStore.deleteGoal(userId, goalId);
+}

@@ -351,7 +351,7 @@ function RebalancePageContent() {
         mode === "Drift" ? null : targetAllocationRef.current
       );
       toast.success("Trades saved", {
-        description: "Kuber updated your portfolio in Supabase. Heading home…",
+        description: "Your portfolio is updated. Heading home…",
       });
       setTimeout(() => router.push("/home"), 560);
     } catch (err) {
