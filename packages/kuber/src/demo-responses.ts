@@ -1,68 +1,132 @@
-/** Curated replies for reliability (Groq slow / judges). Mirrors agent-style cadence without Python mocks. */
+/**
+ * Prepared replies for when the live model cannot answer.
+ * They contain no figures, because nothing here has looked at the user's portfolio.
+ */
 
-const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+const norm = (s: string) => s.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
 
+/** Terms come first, so "is a 20% expense ratio bad?" is read as a question about fees. */
+const JARGON: Array<{ pattern: RegExp; reply: string }> = [
+  {
+    pattern: /\bp\/?e\b|price.{0,4}to.{0,4}earnings/,
+    reply:
+      "The P/E ratio compares a company's share price with the profit it makes for each share. Think of it as how many years of today's profit you would be paying for. A high P/E means investors expect the company to grow, so there is more room for disappointment. A low one can mean a bargain, or a company with problems. It is most useful for comparing similar companies, and you never need to act on it alone.",
+  },
+  {
+    pattern: /expense ratio|fund fee|annual fee/,
+    reply:
+      "An expense ratio is the yearly fee a fund charges to run itself. You never get a bill, because it is taken out of the fund's returns before you see them. Even a small difference adds up when you hold a fund for many years. When two funds do the same job, the cheaper one usually leaves more money with you. You can look up the figure on the fund's own web page.",
+  },
+  {
+    pattern: /dividend/,
+    reply:
+      "Dividend yield is how much cash a company or fund pays you each year, compared with its price. It is a bit like rent from a property you own. A steady yield can be a nice income, but a very high one is sometimes a warning that the price has fallen. Some good companies pay nothing and put the money back into growing. It is one clue, not a reason to buy on its own.",
+  },
+  {
+    pattern: /\bbeta\b/,
+    reply:
+      "Beta tells you how much an investment tends to move when the whole market moves. Around one means it moves with the market. Higher than one means bigger ups and downs, and lower means a smoother ride. It describes the past, so it is a guide and not a promise. What matters more is whether your whole mix feels comfortable for the time you have.",
+  },
+  {
+    pattern: /market cap/,
+    reply:
+      "Market cap is the total value of all of a company's shares, so it tells you how big the company is. Bigger companies tend to be steadier. Smaller ones can grow faster but usually swing around more. It does not tell you whether the price is fair. A mix of sizes helps you avoid relying on just one kind of company.",
+  },
+  {
+    pattern: /\bdiversif/,
+    reply:
+      "Diversification means spreading your money across different things, so one bad result does not hurt too much. Stocks, bonds, gold and cash often move at different times. It will not stop every loss, but it usually makes the ride smoother. The Current page shows how your money is spread today.",
+  },
+];
+
+const TOPICS: Array<{ pattern: RegExp; reply: string }> = [
+  {
+    pattern: /takeaway for my money/,
+    reply:
+      "I can't read this page closely right now, but here is a good way to think about it. Ask whether the story changes when you need your money or how much you can save. If it does not, it is probably news to know about and not something to act on. One article is rarely a good reason to change a long-term plan.",
+  },
+  {
+    pattern: /red flags/,
+    reply:
+      "I can't check this story closely right now, but these signs are worth watching for. Be careful with promises of sure profits, pressure to act quickly, or a writer who gains if you buy. Check whether other trusted sources say the same thing. If something feels rushed, waiting a day costs you very little.",
+  },
+  {
+    pattern: /explain the headline/,
+    reply:
+      "I can't read this headline closely right now. Most market headlines describe one day or one company, while your goals are years away. Try asking what actually happened, who it affects, and whether it changes your own plan. If the answer to the last one is no, you can read it and move on.",
+  },
+  {
+    pattern: /at risk\b|too risky|how risky/,
+    reply:
+      "Every investment carries some risk, and the main question is whether yours fits your timing. Money you need soon is safer in steadier places like cash and bonds. Money for far-off goals has more time to recover from a dip. The Rebalance page compares your mix with your plan and shows if anything has moved too far. You do not need to decide anything today.",
+  },
+  {
+    pattern: /what should i know today|what changed today/,
+    reply:
+      "The Home page has your portfolio's latest saved value and a couple of news items picked for you. A single day rarely matters much when your goals are years away. If you want one quick check, open Rebalance and see whether your mix is still close to your plan. If it is, you are done for today.",
+  },
+  {
+    pattern: /(portfolio|holdings|investments?).{0,20}\b(drop|dropped|down|fall|fell|lost|losing)\b/,
+    reply:
+      "It is normal to feel uneasy when the number goes down. Prices move every day as people react to news, and a drop often touches many investments at once. You have not locked in a loss unless you sell. The Current page shows how each holding is doing. If your goals and timing have not changed, doing nothing is often a sound choice.",
+  },
+  {
+    pattern: /\bnews\b|headlines?/,
+    reply:
+      "It makes sense that the news gets to you, because it is written to grab attention. Most stories do not change a plan that runs for years. What helps is asking whether the news changes when you need your money. If it does not, you can note it and carry on. A mix of different investments is there for uncertain times like these.",
+  },
+  {
+    pattern: /(markets?|stocks?)\b.{0,30}\b(drop|fall|crash|down)|\b(drop|fall|crash) in the market/,
+    reply:
+      "Markets do fall from time to time, and nobody can reliably say when. Stocks usually fall the most, while bonds and cash tend to hold steadier. The Rebalance page has a what-if tool that shows how a drop could affect your own portfolio. Trying it is safe, because nothing changes until you confirm.",
+  },
+  {
+    pattern: /inflation/,
+    reply:
+      "Inflation means prices rise, so the same money buys a little less each year. Cash feels it most, because it grows slowly. Investments that can grow give your money a better chance of keeping up over many years. The Rebalance page has a what-if for inflation staying high, and trying it does not change anything.",
+  },
+  {
+    pattern: /need.{0,20}(\$|money|cash)|withdraw|emergency/,
+    reply:
+      "If you may need money soon, it helps to plan for it before you have to sell in a hurry. Cash and steadier holdings are usually the first place to look. Money you need shortly is best kept away from big ups and downs. The Rebalance page can show what taking money out would do to your mix.",
+  },
+  {
+    pattern: /\bjob\b|laid off/,
+    reply:
+      "That is a stressful thing to think about, and planning for it is sensible. Start with your cash and how many months of bills it covers. Pausing new investments is usually gentler than selling the ones you have. The Rebalance page has a what-if for losing your job, so you can look at the options calmly.",
+  },
+  {
+    pattern: /rebalanc|drift/,
+    reply:
+      "Rebalancing means nudging your mix back to the plan you chose. Over time some investments grow faster than others, so your portfolio can end up riskier than you wanted. You trim a little of what has grown and add to what has shrunk. The Rebalance page works out the amounts and shows any tax before you decide. Nothing changes until you confirm.",
+  },
+];
+
+const GENERIC =
+  "I can't give you a full answer to that right now, but the rest of the app still works. Home shows how you are doing, Current explains each holding, and Rebalance lets you try a what-if safely. Help has plain explanations of common words. Please ask me again in a little while.";
+
+const JARGON_GENERIC =
+  "I can't explain that one right now. The Help page has plain explanations of the most common investing words. You do not need to know every term to follow your plan, so feel free to come back to it later.";
+
+function find(list: typeof JARGON, text: string): string | null {
+  return list.find((row) => row.pattern.test(text))?.reply ?? null;
+}
+
+/** A prepared reply for a known topic, or null. */
 export function demoChatFallback(rawUserMessage: string): string | null {
-  const s = norm(rawUserMessage);
-  if (!s) return null;
-
-  if (/^am i at risk\b/.test(s)) {
-    return "Okay — um—so this is worth asking calmly. You're probably not staring at catastrophe; risk here means swings and timelines. You're diversified across equities, bonds, gold, cash in InvestIQ right now — day-to-day jitter is normal noise. Packing analogy — bumpy turbulence rarely means divert the flight; tighten seatbelt, watch instruments. Probabilistically, reacting on headlines alone often hurts more than drifting markets. Anchored step — breathe, review targets in-app, revisit only purposeful drift.";
-  }
-
-  if (/what should i know today/.test(s)) {
-    return "Well, listen — the market screams daily while plans whisper yearly. Today's headline matters less than whether your glide path still matches Goals. Crockpot analogy — flavor builds slow; cracking the lid every minute wastes heat. Signals to peek: volatility regime card, holdings fit scores vs targets. Means for Priya pacing — sanity check timelines, maybe note drift, resist drama trades. Probabilistically, incremental reviews beat frantic toggles.";
-  }
-
-  if (/why did my portfolio drop|holdings dropped|portfolio dropped/.test(s)) {
-    return "Yeah, I hear the stomach-drop feeling — honestly human. Blends of equity tilt, bonds smoothing, metals cushion — arithmetic not moral judgment today. Backpack analogy — you feel every stone when straps dig; loosen one buckle (rebalance hygiene) feels better before tossing gear. Signals: broad-market beta on equity sleeve, day's percent move vs longer arc. Means for timelines — modest red days seldom erase disciplined goals outright. Probabilistically, snap sells often mistime bottoms. Anchored beat — skim InvestIQ current page, hydrate, postpone hero trades.";
-  }
-
-  if (/should i worry about the news|\bworry\b.*news\b|headlines /.test(s)) {
-    return "Headlines crave clicks; diversified sleeves crave patience — neither cancels overnight. Signals: curated market_event summaries already plain-spoken inside InvestIQ. Weather analogy — passing squall versus climate shift; umbrellas differ. Means for diversified demo portfolio — diversification exists because shocks arrive often. Probabilistically, staying near target allocations historically beats doom-scrolling reallocations.";
-  }
-
-  if (/explain p\/e|p\/e ratio|^\bp\/e\b|price.?to.?earnings/.test(s)) {
-    return "P/E is price-per-dollar-of-earnings — quick valuation vibe check, not prophecy. Signals optimism embedded in multiples — bubbly vs bargain territory context-only. Backpack analogy — premium pack if trail miles justify cost. Means for mutual fund-heavy users — multiples hide inside aggregates; skim factsheets calmly. Probabilistically, cheap can stay cheap — pair with diversification story. Gentle next step — use Help glossary `(i)` tooltips paired with holdings view.";
-  }
-
-  if (/^explain beta\b|^what'?s beta\b|\bmarket beta\b/.test(s)) {
-    return "Beta is how jumpy something feels compared with the broader market — think of volume on a headphone dial: beta above one means louder swings when headlines hit. Signals whether this slice of your lineup could drag or cushion the whole sled. Packing analogy — a stretchy bungie absorbs bumps better than rigid sticks. Means for diversified funds inside InvestIQ — you mostly care about sleeves, not one ticker meme. Probabilistically, tame betas blunt bad weeks but also trim euphoria runs. Chill next step — notice mix in Current, revisit only purposeful drift.";
-  }
-
-  if (/expense ratio|^what'?s an expense ratio|fund fee explanation/.test(s)) {
-    return "Expense ratio is the annual skim funds keep — tiny percents stacking quietly like subscription creep. Signals operator efficiency and drag on compounding journeys. Loose-change jar analogy — a nickel daily becomes dinner money yearly. Means for Priya arcs — shaving fees lengthens timelines without heroic stock picking. Probabilistically, lower coherent fees tilt odds modestly upward historically.";
-  }
-
-  if (/\bmarket\b.*drop.*20|markets drop.*20|20%\b.*market/.test(s)) {
-    return "Stress-testing a 20 percent equity dip is rehearsal, not prediction — engines plot timeline nudges with grown-up numbness. Fire-drill analogy — practice escape routes calmly so adrenaline has a script. Signals: simulated allocation math lives in Scenario mode only. Means for diversified sleeves — equities wobble hardest, bonds stabilize relative drag. Probabilistically, deep selloffs recur across careers — prepping beats panic texting brokers. Routed step — open Rebalance with Scenario market-drop-20 queued.";
-  }
-
-  if (/inflation\b.*high|stay.*high|sticky inflation/.test(s)) {
-    return "Sticky inflation trims purchasing power like humidity warping doors — gradual, pervasive. Crockpot analogy — heat lingers after you lower the knob. Signals: CPI tone, volatility regime snippets in-app. Means for diversified mix — pacing beats hero trades chasing macro headlines.";
-  }
-
-  if (/\brebalance\b|\ballocation drift\b|\btoo (much|risk).*\bstock/.test(s)) {
-    return "Rebalancing resets drift quietly — trims accidental bets before they scream. Vacuum analogy — tidy weekly avoids mold surprises. Engines own exact trade math; narration here channels calm. Signals: overweight equity vs mandates, chunky singles. Means for timelines — purposeful tweaks beat panic slashes. Routed step — open **`/rebalance`** with **`?source=scenario`** once you phrase a concrete scenario.";
-  }
-
-  return null;
+  const text = norm(rawUserMessage);
+  return find(JARGON, text) ?? find(TOPICS, text);
 }
 
 export function demoJargonFallback(rawTerm: string): string | null {
-  const t = norm(rawTerm);
+  return find(JARGON, norm(rawTerm));
+}
 
-  const jargonMap: Array<{ pattern: RegExp; prompt: string }> = [
-    { pattern: /\bp\/e\b|^pe$|price.{0,8}earnings|pe ratio/, prompt: "Explain P/E ratio" },
-    { pattern: /expense ratio|fund fee|annual fee.*fund/, prompt: "What's an expense ratio?" },
-    { pattern: /^beta\b|stock beta/, prompt: "Explain beta" },
-    { pattern: /dividend yield/, prompt: "Explain dividend yield" },
-  ];
+/** Always returns something useful to show. */
+export function kuberFallbackReply(rawUserMessage: string): string {
+  return demoChatFallback(rawUserMessage) ?? GENERIC;
+}
 
-  for (const row of jargonMap) {
-    if (row.pattern.test(t)) {
-      return demoChatFallback(row.prompt);
-    }
-  }
-  return null;
+export function jargonFallbackReply(rawTerm: string): string {
+  return demoJargonFallback(rawTerm) ?? JARGON_GENERIC;
 }

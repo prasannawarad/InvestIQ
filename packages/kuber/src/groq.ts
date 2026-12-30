@@ -1,90 +1,84 @@
+import { completionOptions, resolveGroqModel } from "./model";
+import { sseData } from "./sse";
+
 export type GroqRuntimeConfig = {
-  apiKey: string;
+  /** Missing key is allowed: callers then get the prepared reply. */
+  apiKey?: string;
   model?: string;
   temperature?: number;
+  /** Tokens for the visible reply. Room for hidden reasoning is added per model. */
   maxTokens?: number;
+  timeoutMs?: number;
 };
+
+export type GroqMessage = { role: "user" | "assistant" | "system"; content: string };
+
+export type GroqFailure = "no_key" | "rate_limited" | "timeout" | "unavailable" | "empty";
+
+/** Carries a reason code only. Provider text can contain account details, so it never leaves `streamGroqChat`. */
+export class GroqError extends Error {
+  constructor(
+    readonly reason: GroqFailure,
+    detail = "",
+  ) {
+    super(`Groq request failed: ${reason}${detail ? ` (${detail})` : ""}`);
+  }
+}
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
-/** OpenAI-shaped chat messages excluding system concatenation externally. */
-export type GroqMessage = {
-  role: "user" | "assistant" | "system";
-  content: string;
+type StreamChunk = {
+  choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }>;
+  error?: unknown;
 };
 
 export async function* streamGroqChat(
   systemContent: string,
-  turns: Omit<GroqMessage, "system">[],
+  turns: GroqMessage[],
   cfg: GroqRuntimeConfig,
   abortSignal?: AbortSignal,
-): AsyncIterable<string> {
-  const model = cfg.model?.trim() || "llama-3.3-70b-versatile";
+): AsyncGenerator<string> {
+  const apiKey = cfg.apiKey?.trim();
+  if (!apiKey) throw new GroqError("no_key");
 
-  const res = await fetch(GROQ_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${cfg.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    signal: abortSignal,
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "system", content: systemContent }, ...turns],
-      temperature: cfg.temperature ?? 0.45,
-      max_tokens: cfg.maxTokens ?? 900,
-      stream: true,
-    }),
-  });
+  const model = resolveGroqModel(cfg.model);
+  const timeout = AbortSignal.timeout(cfg.timeoutMs ?? 20_000);
+  const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
 
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => "");
-    throw new Error(`Groq error ${res.status}: ${errTxt.slice(0, 400)}`);
-  }
+  try {
+    const res = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: systemContent }, ...turns],
+        temperature: cfg.temperature ?? 0.45,
+        ...completionOptions(model, cfg.maxTokens ?? 900),
+        stream: true,
+      }),
+    });
+    if (res.status === 429) throw new GroqError("rate_limited");
+    if (!res.ok || !res.body) throw new GroqError("unavailable", `HTTP ${res.status}`);
 
-  const body = res.body;
-  if (!body) throw new Error("Groq returned empty stream body.");
-
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    /** Line-oriented SSE (`data:` lines); tolerates chunked TCP fragments. */
-    let nl: number;
-    while ((nl = buffer.indexOf("\n")) !== -1) {
-      const rawLine = buffer.slice(0, nl).replace(/\r$/, "");
-      buffer = buffer.slice(nl + 1);
-      const stripped = rawLine.trim();
-      if (!stripped || !stripped.startsWith("data:")) continue;
-      const payload = stripped.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const json = JSON.parse(payload) as {
-          choices?: Array<{ delta?: { content?: string } }>;
-        };
-        const piece = json.choices?.[0]?.delta?.content;
-        if (piece) yield piece;
-      } catch {
-        // ignore incomplete JSON fragments
+    let hasText = false;
+    let finished = false;
+    for await (const payload of sseData(res.body)) {
+      if (payload === "[DONE]") break;
+      const chunk = JSON.parse(payload) as StreamChunk;
+      if (chunk.error) throw new GroqError("unavailable", "error during stream");
+      const choice = chunk.choices?.[0];
+      const piece = choice?.delta?.content;
+      if (piece) {
+        hasText ||= piece.trim() !== "";
+        yield piece;
       }
+      finished ||= Boolean(choice?.finish_reason);
     }
+    if (!hasText) throw new GroqError("empty");
+    if (!finished) throw new GroqError("unavailable", "stream ended early");
+  } catch (error) {
+    if (error instanceof GroqError) throw error;
+    throw new GroqError(timeout.aborted ? "timeout" : "unavailable");
   }
-}
-
-export async function completeGroqChat(
-  systemContent: string,
-  turns: Omit<GroqMessage, "system">[],
-  cfg: GroqRuntimeConfig,
-  abortSignal?: AbortSignal,
-): Promise<string> {
-  let full = "";
-  for await (const chunk of streamGroqChat(systemContent, turns, cfg, abortSignal)) {
-    full += chunk;
-  }
-  return full.trim() || "I could not produce an answer.";
 }

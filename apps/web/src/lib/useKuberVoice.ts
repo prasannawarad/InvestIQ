@@ -11,7 +11,7 @@ type UseKuberVoiceOptions = {
 };
 
 const DEFAULT_FAILURE_DESCRIPTION =
-  "Kuber voice is locked to the configured ElevenLabs voice only. Browser fallback is disabled here.";
+  "Kuber's voice is not available right now. You can still read the reply.";
 
 export function useKuberVoice(options: UseKuberVoiceOptions = {}) {
   const {
@@ -53,8 +53,8 @@ export function useKuberVoice(options: UseKuberVoiceOptions = {}) {
         });
 
         if (!response.ok) {
-          const errBody = await response.text().catch(() => "");
-          throw new Error(errBody || `Voice request failed with ${response.status}.`);
+          const body = (await response.json().catch(() => null)) as { message?: string } | null;
+          throw new Error(body?.message || failureDescription);
         }
 
         const blob = await response.blob();
@@ -80,7 +80,7 @@ export function useKuberVoice(options: UseKuberVoiceOptions = {}) {
         setIsSpeaking(false);
         const message =
           error instanceof Error && error.message.trim()
-            ? error.message.trim().replace(/^["{]+|["}]+$/g, "")
+            ? error.message.trim()
             : failureDescription;
         toast.error("Voice playback failed.", {
           description: message.length > 220 ? failureDescription : message,

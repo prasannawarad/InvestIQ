@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, Suspense, useEffect, useRef, useState } from "react";
 import { ChevronDown, Volume2 } from "lucide-react";
 import { Pie, PieChart, Cell, ResponsiveContainer, Legend } from "recharts";
 import { toast } from "sonner";
@@ -18,6 +18,8 @@ import { supabase } from "../../lib/supabase";
 import { getDashboardData } from "../../lib/supabaseData";
 import { KuberOrb } from "../components/investiq/KuberOrb";
 import { ScenarioLiveSlider } from "../components/investiq/ScenarioLiveSlider";
+import { describeRecommendation } from "@investiq/kuber";
+import { streamNarration } from "../../lib/kuberClient";
 import { useKuberVoice } from "../../lib/useKuberVoice";
 
 type Mode = "Drift" | "Scenario" | "Panic";
@@ -38,9 +40,9 @@ type RebalanceModel = {
   taxCost: number;
   fees: number;
   scenarioName?: ScenarioName;
-  scenarioSummary?: string;
   scenarioProjectedTotal?: number;
-  rationaleSummary: string;
+  /** Plain summary written by code. Shown until, or instead of, the live narration. */
+  engineSummary: string;
 };
 
 function toCurrency(value: number): string {
@@ -141,6 +143,7 @@ function RebalancePageContent() {
   const { user } = useAuth();
   const dashboardRef = useRef<SupabaseDashboardData | null>(null);
   const recommendationRef = useRef<RebalanceRecommendation | null>(null);
+  const scenarioRef = useRef<ScenarioResult | null>(null);
   const targetAllocationRef = useRef<Record<string, number>>({
     equity: 0,
     debt: 0,
@@ -155,7 +158,7 @@ function RebalancePageContent() {
   const [error, setError] = useState<string | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
-  const [groqNarration, setGroqNarration] = useState<string | null>(null);
+  const [liveNarration, setLiveNarration] = useState<string | null>(null);
   const { isSpeaking, speak: speakNarration, stop: stopNarration } = useKuberVoice();
 
   useEffect(() => {
@@ -209,6 +212,7 @@ function RebalancePageContent() {
             portfolio,
             source,
             target: targetAllocation,
+            goals: userProfile.goals,
           }),
         });
 
@@ -258,14 +262,14 @@ function RebalancePageContent() {
           taxCost: recommendation.tax_cost_usd,
           fees: recommendation.fees_usd,
           scenarioName: mode === "Scenario" ? selectedScenario : undefined,
-          scenarioSummary: scenario?.human_summary,
           scenarioProjectedTotal: scenario?.projected_total_value,
-          rationaleSummary: recommendation.rationale_summary,
+          engineSummary: describeRecommendation(recommendation, scenario ?? undefined),
         };
 
         if (mounted) {
           dashboardRef.current = data;
           recommendationRef.current = recommendation;
+          scenarioRef.current = scenario;
           targetAllocationRef.current = targetAllocation;
           setModel(nextModel);
           setError(null);
@@ -285,51 +289,29 @@ function RebalancePageContent() {
     };
   }, [user?.id, mode, selectedScenario]);
 
-  /** Person 2: Groq re-phrases deterministic engine recommendation (portfolio context from cookies). */
+  /** Kuber rewords the engine result. Prepared replies are ignored, because the engine summary is already on screen. */
   useEffect(() => {
-    let cancelled = false;
+    const recommendation = recommendationRef.current;
+    if (!model || !recommendation) return;
+    const abort = new AbortController();
 
-    async function narrateFromApi() {
-      const rec = recommendationRef.current;
-      if (!model || !user?.id || !rec) {
-        setGroqNarration(null);
-        return;
-      }
-      setGroqNarration(null);
-      try {
-        const response = await fetch("/api/kuber/narrate", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify({ recommendation: rec }),
-        });
-        const payload = (await response.json()) as { message?: string };
-        if (!cancelled && typeof payload.message === "string" && payload.message.trim()) {
-          setGroqNarration(payload.message.trim());
-        }
-      } catch {
-        if (!cancelled) setGroqNarration(null);
-      }
-    }
+    streamNarration(
+      { recommendation, scenario: scenarioRef.current ?? undefined },
+      (reply) => {
+        if (!abort.signal.aborted) setLiveNarration(reply.fallback ? null : reply.text);
+      },
+      abort.signal,
+    ).catch(() => {
+      if (!abort.signal.aborted) setLiveNarration(null);
+    });
 
-    void narrateFromApi();
     return () => {
-      cancelled = true;
+      abort.abort();
+      setLiveNarration(null);
     };
-  }, [model, mode, selectedScenario, user?.id]);
+  }, [model]);
 
-  const narration = useMemo(() => {
-    if (!model) return "Loading recommendation...";
-    if (mode === "Scenario" && model.scenarioSummary) {
-      return `${model.scenarioSummary} ${model.rationaleSummary}`;
-    }
-    if (mode === "Panic") {
-      return `You are in panic mode. We keep moves smaller: from ${model.currentEquity}/${model.currentDebt} toward ${model.targetEquity}/${model.targetDebt}, prioritizing stability over aggressive shifts.`;
-    }
-    return `Your portfolio drifted from ${model.targetEquity}/${model.targetDebt} to ${model.currentEquity}/${model.currentDebt} stocks-to-debt. ${model.rationaleSummary}`;
-  }, [mode, model]);
-
-  const narrationDisplay = groqNarration?.trim() ? groqNarration : narration;
+  const narrationDisplay = liveNarration ?? model?.engineSummary ?? "";
 
   const hasTrades = (model?.trades.length ?? 0) > 0;
 

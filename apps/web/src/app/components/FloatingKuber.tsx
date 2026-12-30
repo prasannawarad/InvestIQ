@@ -16,12 +16,20 @@ import { Mic, Send, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { colors, radii, shadows, typography } from "@investiq/ui/tokens";
 import { FLOATING_KUBER_VISIBILITY, type FloatingKuberVisibilityDetail } from "../../lib/floatingKuberEvents";
-import { KUBER_CUE_GROUPS, KUBER_EXTENSION_PAGE_CUES, readKuberChatResponse } from "@investiq/kuber";
+import { KUBER_CUE_GROUPS, KUBER_EXTENSION_PAGE_CUES, kuberFallbackReply } from "@investiq/kuber";
 import { investiqFieldStyle, investiqFilterChipStyle } from "../../lib/investiqUi";
+import { streamChat } from "../../lib/kuberClient";
+import { rebalanceHrefFromPrompt } from "../../lib/promptRouting";
 import { useKuberVoice } from "../../lib/useKuberVoice";
 import { useAuth } from "./auth/AuthProvider";
 
-type ChatRow = { id: string; role: "kuber" | "user"; content: string };
+type ChatRow = {
+  id: string;
+  role: "kuber" | "user";
+  content: string;
+  /** The reply was prepared in advance, not written by the live model. */
+  fallback?: boolean;
+};
 
 function getFirstName(fullName: string | null | undefined): string {
   const name = fullName?.trim();
@@ -78,32 +86,6 @@ const HINT_MESSAGES = [
   "Ask Kuber anything →",
   "See what changed today",
 ] as const;
-
-/** PROJECT_SPEC routing: scenario / drift language opens Rebalance instead of hallucinating trades in chat. */
-function rebalanceHrefFromPrompt(prompt: string): string | null {
-  const t = prompt.trim().toLowerCase();
-  if (!t) return null;
-
-  if (/market'?s?\s+(drop|fall|crash).{0,26}20|20\s*%/.test(t) || /^what if markets.*?20/.test(t)) {
-    return "/rebalance?source=scenario&name=market-drop-20";
-  }
-  if (/need \$?5,?000|\$5,?000\s+soon|\bwithdrawal\b.*\$5,?000\b/.test(t)) {
-    return "/rebalance?source=scenario&name=withdraw-20-percent";
-  }
-  if (/inflation.*(high|stays|sticky)/.test(t) || /\bsticky inflation\b/.test(t)) {
-    return "/rebalance?source=scenario&name=inflation-stays-high";
-  }
-  if (/\brebalance\b|allocation\s+drift|drift\s+allocation|too\s+risky.*\bstock\b|too\s+much\b.*equity\b/.test(t)) {
-    return "/rebalance?source=scenario";
-  }
-  if (/market'?s?\s+(drop|fall|crash).{0,26}30|30\s*%/.test(t)) {
-    return "/rebalance?source=scenario&name=market-drop-30";
-  }
-  if (/lose.{0,8}job|emergency.?fund.?job\b/.test(t)) {
-    return "/rebalance?source=scenario&name=lose-job-need-emergency";
-  }
-  return null;
-}
 
 export function FloatingKuber() {
   const { user } = useAuth();
@@ -191,7 +173,7 @@ export function FloatingKuber() {
         const assistantRow: ChatRow = {
           id: `route-${Date.now()}`,
           role: "kuber",
-          content: "Let me walk you through that in Rebalance so the math stays deterministic — opening it now.",
+          content: "Let me open Rebalance, so you can see that with your own numbers.",
         };
         const nextThread = [...chatRef.current, userRow, assistantRow];
         chatRef.current = nextThread;
@@ -212,59 +194,29 @@ export function FloatingKuber() {
       setMessage("");
       setIsSending(true);
 
-      const abort =
-        typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-          ? AbortSignal.timeout(45_000)
-          : undefined;
+      const replyId = `kuber-${Date.now()}`;
+      const showReply = (content: string, fallback: boolean) => {
+        const others = chatRef.current.filter((row) => row.id !== replyId);
+        const updated: ChatRow[] = [...others, { id: replyId, role: "kuber", content, fallback }];
+        chatRef.current = updated;
+        setChatMessages(updated);
+      };
 
       try {
-        const response = await fetch("/api/kuber/chat", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          ...(abort ? { signal: abort } : {}),
-          body: JSON.stringify({
-            mode: "floating",
-            stream: true,
+        await streamChat(
+          {
             messages: toApiTurns(nextThread),
             context: {
-              title: typeof document !== "undefined" ? document.title : "InvestIQ",
-              url: typeof window !== "undefined" ? window.location.href : "",
+              title: document.title,
+              url: window.location.href,
               excerpt: excerptFromDom(),
               classified: { badgeLabel: "In InvestIQ app" },
             },
-          }),
-        });
-
-        if (!response.ok) {
-          const errBody = await response.text();
-          throw new Error(`${response.status}: ${errBody}`);
-        }
-
-        const answer = await readKuberChatResponse(response);
-        setChatMessages((prev) => {
-          const updated: ChatRow[] = [
-            ...prev,
-            { id: `kuber-${Date.now()}`, role: "kuber", content: answer },
-          ];
-          chatRef.current = updated;
-          return updated;
-        });
-      } catch (err) {
-        const raw =
-          err instanceof Error ? err.message : typeof err === "string" ? err : "Unknown error";
-        const detail = raw.replace(/\bgsk_[\w-]+\b/gi, "…").slice(0, 320);
-        setChatMessages((prev) => {
-          const updated: ChatRow[] = [
-            ...prev,
-            {
-              id: `fallback-${Date.now()}`,
-              role: "kuber",
-              content: `Kuber hit a problem: ${detail}. If this mentions fetch or network, confirm the app is running and you are on the same origin as the API. For missing AI: set GROQ_API_KEY in apps/web/.env (or your host env) and restart the server.`,
-            },
-          ];
-          chatRef.current = updated;
-          return updated;
-        });
+          },
+          (reply) => showReply(reply.text, reply.fallback),
+        );
+      } catch {
+        showReply(kuberFallbackReply(trimmed), true);
       } finally {
         setIsSending(false);
       }
@@ -428,6 +380,11 @@ export function FloatingKuber() {
                                   >
                                     {chat.content}
                                   </div>
+                                  {chat.fallback ? (
+                                    <div className="mt-1 text-[11px]" style={{ color: colors.textMuted }}>
+                                      Prepared answer. Live replies are unavailable right now.
+                                    </div>
+                                  ) : null}
                                   {chat.role === "kuber" ? (
                                     <button
                                       type="button"
@@ -437,6 +394,7 @@ export function FloatingKuber() {
                                         color: colors.accent,
                                       }}
                                       aria-label="Read this reply aloud"
+                                      disabled={isSending}
                                       onClick={() => void speakLine(chat.content)}
                                     >
                                       Speak

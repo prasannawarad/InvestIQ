@@ -12,6 +12,7 @@ import { mapDashboardToUserProfile } from "../../../../lib/engineAdapter";
 import { supabase } from "../../../../lib/supabase";
 import { getDashboardData } from "../../../../lib/supabaseData";
 import { investiqButtonStyle, investiqCardStyle } from "../../../../lib/investiqUi";
+import { streamJargon } from "../../../../lib/kuberClient";
 import { useKuberVoice } from "../../../../lib/useKuberVoice";
 import { useAuth } from "../../../components/auth/AuthProvider";
 
@@ -188,19 +189,7 @@ export default function PreviewDetail({ symbol }: { symbol: string }) {
       }
       const termKey: StatKey = termStat;
       try {
-        const response = await fetch("/api/kuber/jargon", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify({
-            term: `${termKey} for discovery pick ${holdName} (${holdSymbol}) — not necessarily purchased yet`,
-          }),
-        });
-        const payload = (await response.json()) as { message?: string };
-        const text =
-          typeof payload.message === "string" && payload.message.trim()
-            ? payload.message.trim()
-            : null;
+        const { text } = await streamJargon(`${termKey} for discovery pick ${holdName} (${holdSymbol}) — not necessarily purchased yet`);
         if (!cancelled && text) setLlmExplain({ term: termKey, text });
       } catch {
         if (!cancelled) setLlmExplain(null);

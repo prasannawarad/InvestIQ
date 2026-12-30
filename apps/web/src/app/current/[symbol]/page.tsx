@@ -11,6 +11,7 @@ import { useAuth } from "../../components/auth/AuthProvider";
 import { supabase } from "../../../lib/supabase";
 import { getDashboardData } from "../../../lib/supabaseData";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../../lib/engineAdapter";
+import { streamJargon } from "../../../lib/kuberClient";
 import { useKuberVoice } from "../../../lib/useKuberVoice";
 
 type StatKey = "P/E ratio" | "Market cap" | "Dividend yield" | "Beta";
@@ -117,19 +118,7 @@ export default function HoldingDetailPage() {
       const termKey: StatKey = termStat;
       const { name: holdingName, symbol: holdingSymbol } = hold;
       try {
-        const response = await fetch("/api/kuber/jargon", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify({
-            term: `${termKey} for ${holdingName} (${holdingSymbol})`,
-          }),
-        });
-        const payload = (await response.json()) as { message?: string };
-        const text =
-          typeof payload.message === "string" && payload.message.trim()
-            ? payload.message.trim()
-            : null;
+        const { text } = await streamJargon(`${termKey} for ${holdingName} (${holdingSymbol})`);
         if (!cancelled && text) {
           setLlmExplain({ term: termKey, text });
         }

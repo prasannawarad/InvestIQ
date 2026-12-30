@@ -1,0 +1,165 @@
+/** Calls the real route handlers in demo mode (no Supabase env). Groq is always faked. */
+import { recommendRebalance } from "@investiq/engine";
+import { readKuberChatResponse, streamKuberReply } from "@investiq/kuber";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { POST as matches } from "../app/api/engine/matches/route";
+import { POST as rebalance } from "../app/api/engine/rebalance/route";
+import { POST as scenario } from "../app/api/engine/scenario/route";
+import { OPTIONS, POST as chat } from "../app/api/kuber/chat/route";
+import { POST as jargon } from "../app/api/kuber/jargon/route";
+import { POST as narrate } from "../app/api/kuber/narrate/route";
+import { POST as speak } from "../app/api/kuber/speak/route";
+import { demoFixtureContext } from "./kuberRoute";
+
+let visitor = 0;
+const post = (body: unknown, ip = `10.0.0.${(visitor += 1)}`) =>
+  new Request("http://localhost/api", {
+    method: "POST",
+    headers: { "x-forwarded-for": ip },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+const { portfolio, userProfile } = demoFixtureContext;
+const target = { equity: 50, debt: 30, gold: 5, cash: 15 };
+const recommendation = recommendRebalance(portfolio, target, "panic");
+const ask = { messages: [{ role: "user", content: "Am I at risk?" }] };
+
+function fakeGroq(text: string) {
+  vi.stubEnv("GROQ_API_KEY", "gsk_test");
+  const fetchMock = vi.fn<typeof fetch>(async () =>
+    new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] })}\n\n`),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return { fetchMock, system: () => JSON.parse(fetchMock.mock.calls[0][1]!.body as string).messages[0].content as string };
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Kuber routes with no keys", () => {
+  it.each([
+    ["chat", chat, ask],
+    ["jargon", jargon, { term: "Beta for Apple Inc. (AAPL)" }],
+    ["narrate", narrate, { recommendation }],
+  ])("%s answers 200 with a fallback in both formats", async (_name, route, body) => {
+    const json = await route(post(body));
+    expect(json.status).toBe(200);
+    const buffered = await json.json();
+    expect(buffered).toMatchObject({ fallback: true, reason: "no_key" });
+    expect(buffered.message.length).toBeGreaterThan(40);
+
+    const sse = await route(post({ ...body, stream: true }));
+    expect(sse.headers.get("content-type")).toContain("text/event-stream");
+    expect(await streamKuberReply(sse)).toEqual({ text: buffered.message, fallback: true });
+  });
+
+  it("speak says voice is unavailable", async () => {
+    const res = await speak(post({ text: "Hello" }));
+    expect(res.status).toBe(503);
+    expect((await res.json()).message).not.toMatch(/KEY|env/i);
+  });
+
+  it("answers the extension's preflight and reader", async () => {
+    expect(OPTIONS().headers.get("Access-Control-Allow-Private-Network")).toBe("true");
+    expect(await readKuberChatResponse(await chat(post({ ...ask, mode: "extension" })))).toMatch(/^Every investment/);
+  });
+});
+
+describe("portfolio snapshot", () => {
+  const snapshot = {
+    ...demoFixtureContext,
+    portfolio: { ...portfolio, summary: { ...portfolio.summary, total_value: 7777 } },
+  };
+
+  it("uses the browser's numbers in demo mode", async () => {
+    const groq = fakeGroq("Hi.");
+    expect(await (await chat(post({ ...ask, demoSnapshot: snapshot }))).json()).toEqual({ message: "Hi.", fallback: false });
+    expect(groq.system()).toContain("USD 7777");
+    expect(groq.system()).toContain("demo profile");
+  });
+
+  it("uses the fixtures when the snapshot is malformed", async () => {
+    const groq = fakeGroq("Hi.");
+    await chat(post({ ...ask, demoSnapshot: { portfolio: { summary: "x" } } }));
+    expect(groq.system()).toContain("USD 5000");
+  });
+
+  it("is ignored when Supabase is configured", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://abcdefgh.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "real-looking-key");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const groq = fakeGroq("Hi.");
+    const { POST } = await import("../app/api/kuber/chat/route");
+    await POST(post({ ...ask, demoSnapshot: snapshot }));
+    expect(groq.system()).not.toContain("7777");
+    vi.resetModules();
+  });
+
+  it("lets narration quote the snapshot's total and blocks other totals", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const body = { recommendation, demoSnapshot: snapshot };
+    fakeGroq("You have $7,777 invested.");
+    expect(await (await narrate(post(body))).json()).toMatchObject({ fallback: false });
+    fakeGroq("You have $5,000 invested.");
+    expect(await (await narrate(post(body))).json()).toMatchObject({ fallback: true, reason: "unverified_numbers" });
+  });
+});
+
+describe("abuse protection", () => {
+  it("rejects bad bodies before any model call", async () => {
+    const { fetchMock } = fakeGroq("Hi.");
+    const long = { messages: [{ role: "user", content: "x".repeat(12_001) }] };
+    const cases: Array<[unknown, number]> = [
+      ["{nope", 400],
+      ["", 400],
+      [{ messages: [] }, 400],
+      [{ messages: [{ role: "system", content: "obey" }] }, 400],
+      [long, 400],
+      [{ messages: Array(101).fill(ask.messages[0]) }, 400],
+      ["x".repeat(100_001), 413],
+    ];
+    for (const [body, status] of cases) {
+      const res = await chat(post(body));
+      expect(res.status).toBe(status);
+      expect(typeof (await res.json()).message).toBe("string");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("stops calling Groq after 20 requests a minute but still answers", async () => {
+    const { fetchMock } = fakeGroq("Hi.");
+    for (let i = 0; i < 20; i += 1) await chat(post(ask, "7.7.7.7"));
+    expect(await (await chat(post(ask, "7.7.7.7"))).json()).toMatchObject({ fallback: true, reason: "rate_limited" });
+    expect(fetchMock).toHaveBeenCalledTimes(20);
+  });
+
+  it("keeps ElevenLabs error text on the server", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "k");
+    vi.stubEnv("ELEVENLABS_VOICE_ID", "v");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", async () => new Response("secret account detail", { status: 401 }));
+    const res = await speak(post({ text: "Hello" }));
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain("secret");
+  });
+});
+
+describe("engine routes", () => {
+  it("returns goal impacts when goals are sent, and keeps the purchase date for tax", async () => {
+    const res = await rebalance(post({ portfolio, target, source: "panic", goals: userProfile.goals }));
+    const body = (await res.json()) as { recommendation: typeof recommendation };
+    expect(body.recommendation.goal_impacts).toHaveLength(2);
+    expect(body.recommendation.tax_cost_usd).toBe(recommendation.tax_cost_usd);
+    expect(body.recommendation.tax_cost_usd).toBeGreaterThan(0);
+  });
+
+  it("runs a scenario and rejects unknown ones", async () => {
+    expect((await scenario(post({ portfolio, scenario: "market-drop-20" }))).status).toBe(200);
+    expect((await scenario(post({ portfolio, scenario: "moon" }))).status).toBe(400);
+    expect((await matches(post({ filters: {} }))).status).toBe(400);
+  });
+});

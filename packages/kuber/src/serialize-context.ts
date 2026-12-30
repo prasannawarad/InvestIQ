@@ -1,6 +1,9 @@
 import type { MarketContext, Portfolio, UserProfile } from "@investiq/data";
 import { computePortfolioHealth } from "@investiq/engine";
 
+/** A normal portfolio is about half of this. Stops an oversized demo snapshot from eating the token budget. */
+const MAX_CONTEXT_CHARS = 9_000;
+
 /** `weight_in_portfolio` is stored as percentage points (see schema / engine tests); may include decimals. */
 function formatHoldingWeightPercent(weight: number): string {
   const w = Number(weight);
@@ -28,7 +31,7 @@ export function serializeKuberContext(parts: {
     `${rp.persona_label} persona (risk score ${rp.risk_score}/10, capacity ${rp.risk_capacity}, tolerance ${rp.risk_tolerance}). Preferences: communication_tone="${userProfile.preferences.communication_tone}", explanation_depth="${userProfile.preferences.explanation_depth}".`,
   );
   lines.push(
-    `KUBER VOICE LOCK-IN — adapt reply shape to tone without breaking global persona rules above: friendly_simple uses warm sibling cadence with light fillers (okay, hm, honestly); direct_concise uses shorter clauses and fewer asides; detailed_explanations favors crisp definitions and one extra clause when clarity needs it—but still obey sentence-cap rules in your system prompt.`,
+    "Match communication_tone: friendly_simple is warm and simple, direct_concise is shorter, detailed_explanations adds one extra sentence of detail.",
   );
   lines.push(
     `Income USD ${fc.annual_income}/yr, saves ~USD ${fc.monthly_savings_capacity}/mo, ${fc.dependents} dependents, ${fc.emergency_fund_months} months emergency.`,
@@ -36,7 +39,7 @@ export function serializeKuberContext(parts: {
 
   if (userProfile.goals?.length) {
     lines.push("Goals:");
-    for (const g of userProfile.goals) {
+    for (const g of userProfile.goals.slice(0, 12)) {
       const pct = Math.min(999, Math.round((g.current_progress / Math.max(1, g.target_amount)) * 100));
       lines.push(`  • ${g.name}: ${g.current_progress} / ${g.target_amount} (${pct}%) target ${g.target_date} (${g.priority})`);
     }
@@ -85,5 +88,5 @@ export function serializeKuberContext(parts: {
     "When you reference numbers about this user’s portfolio or goals, use ONLY figures from this section. Quantitative projections for scenarios belong to InvestIQ Engine output if provided separately — never invent them.",
   );
 
-  return lines.join("\n");
+  return lines.join("\n").slice(0, MAX_CONTEXT_CHARS);
 }
