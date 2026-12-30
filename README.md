@@ -82,7 +82,7 @@ InvestIQ has three Kuber-powered surfaces and one shared portfolio engine.
 Three rules the architecture enforces:
 1. **Engine is deterministic.** No LLM calls inside `packages/engine`. Same inputs → same outputs.
 2. **LLM is in one place.** `packages/kuber` owns Groq, ElevenLabs, the system prompt, and demo fallbacks. Web and extension both consume it through the same `/api/kuber/*` routes.
-3. **Supabase is the source of truth at runtime.** Fixtures in `packages/data` are schema contracts and offline fallbacks, not the live demo data path.
+3. **One data store.** Pages save through `apps/web/src/lib/dataStore.ts`, which uses Supabase when it is configured and the browser's localStorage in demo mode.
 
 ---
 
@@ -96,7 +96,7 @@ Three rules the architecture enforces:
 | Motion / toasts | `framer-motion` + `sonner` | Staggered dashboards, KuberOrb, themed toasts |
 | Auth | Supabase Auth (email/password + Google OAuth) | Cookie-based SSR via `@supabase/ssr` |
 | Database | Supabase Postgres with RLS | Row-level isolation per user |
-| LLM | Groq, default `llama-3.3-70b-versatile` | OpenAI-compatible streaming API, low latency |
+| LLM | Groq, default `openai/gpt-oss-120b` | OpenAI-compatible streaming API, low latency |
 | Voice | Web Speech API (STT) + ElevenLabs (TTS) | Streaming voice playback for narration |
 | Extension | Plasmo 0.90.5 (Chrome MV3) | React content script + popup with hot reload |
 | Build | Turborepo + pnpm workspaces | Parallel dev, shared TS config, workspace deps |
@@ -168,7 +168,9 @@ The setup scripts (`pnpm setup:web`, `pnpm setup:extension`) are only for first-
 
 ### Configure environment
 
-Create the env files — see [Environment variables](#environment-variables) below for the full reference.
+**No keys? Skip this step and the database step.** The web app then runs in demo mode: sign in as Priya, and your changes are saved in your browser.
+
+To use live services, create the env files — see [Environment variables](#environment-variables) below for the full reference.
 
 ```bash
 # Web app
@@ -204,6 +206,14 @@ pnpm --filter @investiq/web dev
 pnpm dev:extension
 ```
 
+### Test
+
+```bash
+pnpm type-check && pnpm lint && pnpm test
+```
+
+Tests cover the engine, `packages/kuber` and the web app's lib and API routes. Groq is always faked. CI runs the same checks plus a build with no env vars.
+
 ### Load the extension in Chrome
 
 1. Open `chrome://extensions`
@@ -220,13 +230,16 @@ The extension hot-reloads when you edit files in `apps/extension/`.
 ### `apps/web/.env.local`
 
 ```bash
-# Supabase (required)
+# Force demo mode even when Supabase is set (optional, read at build time)
+# NEXT_PUBLIC_DEMO_MODE=true
+
+# Supabase (optional: without it the app runs in demo mode)
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 
-# Groq LLM (required for Kuber chat / narration / jargon)
+# Groq LLM (optional: without it Kuber gives prepared answers)
 GROQ_API_KEY=<groq-key>
-GROQ_MODEL=llama-3.3-70b-versatile        # optional, this is the default
+GROQ_MODEL=openai/gpt-oss-120b            # optional, this is the default
 
 # ElevenLabs TTS (optional — voice narration only)
 ELEVENLABS_API_KEY=<elevenlabs-key>
@@ -245,7 +258,7 @@ PLASMO_PUBLIC_APP_URL=http://localhost:3000
 # PLASMO_PUBLIC_EXTENSION_USER_NAME=Priya
 ```
 
-If `GROQ_API_KEY` is missing, Kuber endpoints fall back to canned demo responses from [packages/kuber/src/demo-responses.ts](packages/kuber/src/demo-responses.ts) so the UI still demos cleanly.
+If Groq is not set up or fails, Kuber gives a prepared answer from [packages/kuber/src/demo-responses.ts](packages/kuber/src/demo-responses.ts), or the engine's own summary on `/rebalance`, and the reply is marked as a fallback.
 
 ---
 
@@ -326,16 +339,16 @@ Run tests: `pnpm --filter @investiq/engine test`
 Single home for the LLM and voice integration.
 
 Exports:
-- `chat(messages, context)` — streaming Groq chat with serialized portfolio + market context
-- `narrate(recommendation)` — plain-language narration of a rebalance recommendation
-- `explainJargon(term)` — one-sentence translation
+- `chat(messages, context, options)` — streaming Groq chat with serialized portfolio + market context
+- `narrate(recommendation, context, options)` — narration whose figures are checked against the engine result
+- `explainJargon(term, context, options)` — plain explanation of a finance term
 - `speak(text)` — ElevenLabs TTS stream
 - `KUBER_SYSTEM_PROMPT` — system prompt enforcing 5-sentence rule, no markdown, no untranslated jargon, warm older-sibling tone
 - Demo fallbacks in `demo-responses.ts` for offline/no-key runs
 
 ### `@investiq/data` — [packages/data](packages/data)
 
-Zod schemas (Portfolio, Holding, UserProfile, Goal, Trade, RebalanceRecommendation, MarketContext) and demo fixtures (Priya's profile, $22.3K portfolio, market snapshot). Used as schema contracts and offline fallbacks.
+Zod schemas (Portfolio, Holding, UserProfile, Goal, Trade, RebalanceRecommendation, MarketContext) and demo fixtures (Priya's profile, $5,000 portfolio, market snapshot). Used as schema contracts and offline fallbacks.
 
 ### `@investiq/ui` — [packages/ui](packages/ui)
 

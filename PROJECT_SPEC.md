@@ -8,14 +8,16 @@ If something here conflicts with code in the repo, this document wins — update
 > Current mainline implementation uses Supabase Auth + Supabase Postgres seed data (`02_supabase_seed_mock_data.sql`) as primary runtime data.
 > `packages/data/src/fixtures/*` remain contract/fallback fixtures, and `packages/engine/src/universe.ts` is intentionally fictional/mock for discovery ranking only.
 
-> **Implementation status (audit, May 2026)** — use this when the spec and code drift:
+> **Implementation status (updated December 2026)** — use this when the spec and code drift:
 >
 > | Area | Status |
 > |---|---|
-> | Person 1 — routes in §2.2 | Implemented for `/home`, `/current`, `/current/[symbol]`, `/preview/[symbol]`, `/panic`, `/profile`, `/help`. **Gap:** **`/settings`** — form loads prefs from Supabase but **Save is not persisted** (`apps/web/src/app/settings/page.tsx`); ship a write-back before treating Settings as complete. |
-> | Person 3 — `/rebalance` + engine | **Shipped:** `packages/engine`, `/api/engine/rebalance` \| `scenario` \| `matches`, modes, receipts, **`Confirm changes` → portfolios/holdings** (`applyRebalanceCommit.ts`), **`?source=` / `?name=`** deep links, **“Why this trade”** rows. Optional: streaming **LLM** narration (today: deterministic narration string + orb). |
-> | Person 4 — extension + `/extension` | **Shipped:** Plasmo extension (bubble + contextual panel → `POST /api/kuber/chat`), in-app **`/extension`** explainer. **Not code:** **`DEMO.md`** demo-day process (backup recording, locked Chrome profile, team dry runs) — Person 4 owns execution. |
-> | Floating widget (§2.4) vs code | Chips may remain visible after messages; auto-**navigate** to `/rebalance` on scenario wording is **not** fully implemented — treat as follow-up vs this spec unless team relaxes wording. |
+> | Person 1 — routes in §2.2 | **Shipped**, including `/settings` Save. **Gap:** `/profile` is read-only; the save helpers for finances and goals exist in `lib/dataStore.ts` but no form uses them yet. |
+> | Person 3 — `/rebalance` + engine | **Shipped:** engine routes, modes, receipts with goal impact, Confirm, deep links, "Why this trade", and streamed Kuber narration with a number check that falls back to engine-written text. |
+> | Person 4 — extension + `/extension` | **Shipped:** Plasmo extension and in-app explainer. **Not code:** `DEMO.md` demo-day process. |
+> | Floating widget (§2.4) | **Shipped:** chips, token streaming, and routing of what-if and rebalance requests to `/rebalance` (`lib/promptRouting.ts`). |
+> | Demo mode | **Shipped:** runs with no env vars; edits persist in the browser. |
+> | Hosting | **Down:** the old Supabase project is gone. The app must be redeployed, in demo mode or with a new project. |
 
 ---
 
@@ -455,7 +457,7 @@ In `packages/kuber`. Owned by Person 2.
 
 ### 6.1 LLM provider — Groq
 
-Model `llama-3.3-70b-versatile`. OpenAI-compatible API. Env: `GROQ_API_KEY`.
+Model `openai/gpt-oss-120b` (Groq removed `llama-3.3-70b-versatile`). OpenAI-compatible API. Env: `GROQ_API_KEY`.
 
 ### 6.2 Voice
 
