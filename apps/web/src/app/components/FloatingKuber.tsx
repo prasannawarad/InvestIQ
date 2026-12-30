@@ -249,15 +249,17 @@ export function FloatingKuber() {
           chatRef.current = updated;
           return updated;
         });
-      } catch {
+      } catch (err) {
+        const raw =
+          err instanceof Error ? err.message : typeof err === "string" ? err : "Unknown error";
+        const detail = raw.replace(/\bgsk_[\w-]+\b/gi, "…").slice(0, 320);
         setChatMessages((prev) => {
           const updated: ChatRow[] = [
             ...prev,
             {
               id: `fallback-${Date.now()}`,
               role: "kuber",
-              content:
-                "I could not reach the chat service. Check `GROQ_API_KEY` in `apps/web/.env` and that this page can call `/api/kuber/chat`.",
+              content: `Kuber hit a problem: ${detail}. If this mentions fetch or network, confirm the app is running and you are on the same origin as the API. For missing AI: set GROQ_API_KEY in apps/web/.env (or your host env) and restart the server.`,
             },
           ];
           chatRef.current = updated;

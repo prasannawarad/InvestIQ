@@ -61,12 +61,17 @@ export function parseKuberChatSseText(rawText: string): string {
 export async function readKuberChatResponse(response: Response): Promise<string> {
   const ct = response.headers.get("content-type") ?? "";
 
+  /**
+   * Streaming responses consume `response.body` once. Never call `response.text()` after
+   * attempting SSE — it throws (body locked) and surfaces as a false "network" failure in UI.
+   */
   if (response.ok && ct.includes("text/event-stream") && response.body) {
     try {
       const streamed = await readSseAccumulator(response.body);
-      if (streamed) return streamed;
-    } catch {
-      // fall through to text()/JSON parsing
+      return streamed.trim() || "Kuber returned an empty reply. Please try again.";
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return `Could not read the streamed reply: ${msg}`;
     }
   }
 

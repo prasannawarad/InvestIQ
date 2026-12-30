@@ -383,15 +383,17 @@ function InvestiqBubbleApp({
           messagesRef.current = withKuber;
           return withKuber;
         });
-      } catch {
+      } catch (err) {
+        const raw =
+          err instanceof Error ? err.message : typeof err === "string" ? err : "Unknown error";
+        const detail = raw.replace(/\bgsk_[\w-]+\b/gi, "…").slice(0, 320);
         setMessages((previous) => {
           const patched = [
             ...previous,
             {
               id: `fallback-${Date.now()}`,
               speaker: "kuber",
-              text:
-                "I cannot reach `/api/kuber/chat`. Run the Next.js app (`pnpm dev` in the repo root), add `GROQ_API_KEY` to `apps/web/.env`, and reload — or finish the scripted “Yes, explain (demo)” path on rate-policy pages.",
+              text: `Kuber hit a problem: ${detail}. Check PLASMO_PUBLIC_APP_URL points at a running InvestIQ web app with GROQ_API_KEY set, or run pnpm dev locally.`,
             } satisfies PanelChatMessage,
           ];
           messagesRef.current = patched;

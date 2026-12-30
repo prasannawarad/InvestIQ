@@ -169,6 +169,7 @@ export default function HomePage() {
         const health = computePortfolioHealth(enginePortfolio, engineProfile);
         const healthScore = health.score;
         const healthVerdict = health.verdict;
+        const displayTotalUsd = enginePortfolio.summary.total_value;
 
         const topHoldings = data.holdings.slice(0, 3).map((holding) => ({
           id: holding.symbol,
@@ -206,13 +207,13 @@ export default function HomePage() {
 
         const nextModel: HomeModel = {
           profileName: data.profile.name,
-          totalValueUsd: Number(summary.total_value ?? 0),
+          totalValueUsd: displayTotalUsd,
           dayChangeAbsUsd: Math.abs(Number(summary.day_change_value ?? 0)),
           dayChangePercent: dayChangePercent,
           dayChangeType,
           healthScore,
           healthVerdict,
-          chartData: buildJourneyDataForPeriod(Number(summary.total_value ?? 0), "1Y"),
+          chartData: buildJourneyDataForPeriod(displayTotalUsd, "1Y"),
           holdings: topHoldings,
           marketCards: cards,
         };

@@ -140,6 +140,10 @@ export async function POST(request: NextRequest) {
     supplemental.push(
       "CONTEXT NOTE: This request has no authenticated Supabase cookie; using InvestIQ demo profile/portfolio fallback for continuity. Treat amounts/holdings as demo data unless user session confirms otherwise.",
     );
+  } else if (kuberCore) {
+    supplemental.push(
+      "DATA FRESHNESS: Dollar amounts and holdings come from this user's InvestIQ database snapshot (see portfolio as_of in CONTEXT). They are not live streaming exchange quotes.",
+    );
   }
   if (readingBlock) supplemental.push(readingBlock);
 

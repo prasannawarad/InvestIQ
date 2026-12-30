@@ -1,6 +1,13 @@
 import type { MarketContext, Portfolio, UserProfile } from "@investiq/data";
 import { computePortfolioHealth } from "@investiq/engine";
 
+/** `weight_in_portfolio` is stored as percentage points (see schema / engine tests); may include decimals. */
+function formatHoldingWeightPercent(weight: number): string {
+  const w = Number(weight);
+  if (!Number.isFinite(w)) return "0%";
+  return `${Math.round(w * 10) / 10}%`;
+}
+
 /** Structured context block appended to Kuber's system message (adapted from `agent/user_context.py`). */
 export function serializeKuberContext(parts: {
   userProfile: UserProfile;
@@ -38,7 +45,9 @@ export function serializeKuberContext(parts: {
   const s = portfolio.summary;
   lines.push("");
   lines.push(`Portfolio (${portfolio.portfolio_id}), as-of ${portfolio.as_of}`);
-  lines.push(`  Total value: USD ${Math.round(s.total_value)}`);
+  lines.push(
+    `  Total value: USD ${Math.round(s.total_value)} (InvestIQ snapshot — sum of listed holdings, not a live market tick)`,
+  );
   lines.push(`  Invested / returns / day change %: ${s.total_invested} | ${s.total_returns} | ${s.day_change_percent}%`);
   const health = computePortfolioHealth(portfolio, userProfile);
   lines.push(
@@ -55,7 +64,7 @@ export function serializeKuberContext(parts: {
   lines.push("Holdings (name, symbol, asset class, weight %, USD value):");
   for (const h of portfolio.holdings.slice(0, 24)) {
     lines.push(
-      `  • ${h.name} (${h.symbol}) [${h.asset_class}] weight ${Math.round(h.weight_in_portfolio * 1000) / 10}% · USD ${Math.round(h.current_value)}`,
+      `  • ${h.name} (${h.symbol}) [${h.asset_class}] weight ${formatHoldingWeightPercent(h.weight_in_portfolio)} · USD ${Math.round(h.current_value)}`,
     );
   }
 
