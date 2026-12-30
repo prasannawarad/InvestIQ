@@ -1,4 +1,5 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createBrowserClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { isLocalDemoMode } from "./localDemo";
 
 /** Demo mode has no Supabase project. Importing this module must be safe; using the client is a bug, so say so. */
@@ -8,12 +9,7 @@ const unavailableClient = new Proxy({} as SupabaseClient, {
   },
 });
 
+/** Keeps the session in cookies, because the route handlers in `supabaseRoute.ts` read it from there. */
 export const supabase: SupabaseClient = isLocalDemoMode
   ? unavailableClient
-  : createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!.trim(), process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!.trim(), {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-    });
+  : createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!.trim(), process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!.trim());
