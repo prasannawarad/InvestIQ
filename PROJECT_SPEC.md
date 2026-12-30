@@ -2,21 +2,26 @@
 
 This document is the source of truth for what InvestIQ is, what it does, and how it's built. AI coding agents (Codex, Claude Code, Cursor) and human contributors should read this before writing or generating code.
 
-If something here conflicts with code in the repo, this document wins — update the code, not the spec, unless the team agrees to change direction.
+If something here conflicts with code in the repo, check the status table below first. It lists where the app differs on purpose.
 
 > Implementation note (May 2, 2026):
 > Current mainline implementation uses Supabase Auth + Supabase Postgres seed data (`02_supabase_seed_mock_data.sql`) as primary runtime data.
 > `packages/data/src/fixtures/*` remain contract/fallback fixtures, and `packages/engine/src/universe.ts` is intentionally fictional/mock for discovery ranking only.
 
-> **Implementation status (updated December 2026)** — use this when the spec and code drift:
+> **Implementation status (updated December 2026)**. Use this when the spec and code drift:
 >
 > | Area | Status |
 > |---|---|
-> | Person 1 — routes in §2.2 | **Shipped**, including `/settings` Save. **Gap:** `/profile` is read-only; the save helpers for finances and goals exist in `lib/dataStore.ts` but no form uses them yet. |
-> | Person 3 — `/rebalance` + engine | **Shipped:** engine routes, modes, receipts with goal impact, Confirm, deep links, "Why this trade", and streamed Kuber narration with a number check that falls back to engine-written text. |
-> | Person 4 — extension + `/extension` | **Shipped:** Plasmo extension and in-app explainer. **Not code:** `DEMO.md` demo-day process. |
-> | Floating widget (§2.4) | **Shipped:** chips, token streaming, and routing of what-if and rebalance requests to `/rebalance` (`lib/promptRouting.ts`). |
+> | Routes in §2.2 | **Shipped**, including `/profile` editing (finances, goals), `/settings` Save and a demo reset. |
+> | `/rebalance` + engine | **Shipped:** three modes, receipts with goal impact, Confirm, "Why this trade", and Kuber narration with a number check that falls back to engine-written text. |
+> | Floating widget (§2.4) | **Shipped:** chips, streaming, mic input, playback button, routing of what-if requests to `/rebalance`. |
+> | Extension + `/extension` | **Shipped**, tested by hand in Chromium only. No microphone in the extension: the browser would ask for it in the host site's name. Requests carry no session, so a signed-in Supabase user gets the demo portfolio there. |
+> | Voice | Playback starts from a Listen button, not by itself. Not checked against a live ElevenLabs account. |
+> | Journey chart | Example history scaled to today's value. The milestone notes in §3.1 are not built. |
+> | Fit scores | 12 of the 13 demo holdings are amber, not one, because the house goal is under 36 months away. |
+> | Notifications | The preference is saved. Nothing is sent. |
 > | Demo mode | **Shipped:** runs with no env vars; edits persist in the browser. |
+> | Supabase mode | Sessions are kept in cookies so route handlers can read them. Unit tested; **not checked against a real project**. |
 > | Hosting | **Down:** the old Supabase project is gone. The app must be redeployed, in demo mode or with a new project. |
 
 ---
@@ -31,9 +36,9 @@ The AI agent inside the app is named **Kuber** (from Hindu tradition — the dei
 
 ### 1.2 Demo persona
 
-Priya Sharma. 38. Schoolteacher in Pune. Two dependents. $22,300 invested. Two goals: house deposit (3 years), retirement (26 years). Risk profile: balanced. Cautious by temperament.
+Priya Sharma. 38. Schoolteacher in Dallas, Texas. Two dependents. $5,000 invested in 13 holdings. Two goals: house down payment (June 2029), retirement (January 2052). Risk profile: balanced. Cautious by temperament.
 
-Currency for the demo is **USD** despite the Indian persona. The "Kuber" name keeps the cultural anchor; dollars are easier for Dallas judges.
+Currency for the demo is **USD**.
 
 ### 1.3 Hackathon rubric
 
@@ -49,8 +54,8 @@ Currency for the demo is **USD** despite the Indian persona. The "Kuber" name ke
 The demo tells three vignettes from Priya's life. See `DEMO.md` for the script. Every feature decision should be filtered through "does this serve the demo script?"
 
 - **Day 1** — Priya reads a CNBC article. The Chrome extension overlays Kuber. Kuber connects the news to her bond fund, tells her to do nothing.
-- **Day 2** — Priya checks the app. /home → /current → a holding detail. She asks Kuber (via the floating widget) about jargon, learns about fees compounded over 26 years.
-- **Day 3** — Priya panics about a market drop. Taps "I'm freaking out." Runs the "market drops 20%" scenario via /rebalance. Kuber narrates. She confirms two trades.
+- **Day 2** — Priya checks the app. /home → /current → a holding detail. She asks Kuber (via the floating widget) about jargon, sees what her fund fee costs in dollars.
+- **Day 3** — Priya panics about a market drop. Taps "I'm freaking out." Runs the "market drops 20%" scenario via /rebalance. Kuber narrates. She confirms four small trades.
 
 ---
 
@@ -93,7 +98,7 @@ The agent's surfaces have non-overlapping responsibilities. Don't blur them.
 
 ### 2.4 Navigation structure
 
-**Left rail**, 240px wide, full height, white background with subtle right border.
+**Left rail**, 240px wide, full height, `surface` background with a subtle right border.
 
 ```
 ┌─────────────────┐
@@ -123,11 +128,11 @@ Active link: muted teal text + thin teal vertical bar on left edge.
 - Open: 380x500px chat panel anchored bottom-right with 24px margin
 - Header: "Kuber" + listening indicator + close X
 - **Empty state body:** small "Hi Priya. What can I help with?" greeting, then categorized chip groups:
-  - *Scenarios:* "What if markets drop 20%?", "What if I need $5,000 soon?", "What if inflation stays high?"
+  - *Scenarios:* "What if markets drop 20%?", "What if I need money soon?", "What if inflation stays high?"
   - *Quick questions:* "Am I at risk?", "What should I know today?", "Why did my portfolio drop?"
   - *Jargon:* "Explain P/E ratio", "What's an expense ratio?"
 - Once conversation starts, chips hide and conversation fills the body
-- Footer: voice/text input (mic left, text middle, send right), small "Open full Kuber →" link bottom-left
+- Footer: mic (speech goes into the box, not sent), playback, text, send, and a "Find new investments with Kuber →" link
 - **Routing rule:** if the user message implies a scenario or rebalance ("what if markets drop", "should I rebalance", "am I too risky in stocks"), the widget acknowledges with one short sentence ("Let me run that — opening Rebalance...") and the page navigates to `/rebalance` with appropriate query params
 
 ---
@@ -261,7 +266,7 @@ Triggered by clicking "Review & Confirm." Modal with:
 3. "Where you might want to diversify next" hint — looks at gaps in the new allocation (e.g. "You're light on bonds. Consider adding 10% to your debt allocation next month.")
 4. Confirm + Cancel buttons
 
-On Confirm: commits all basket holdings to the in-memory portfolio (React state, not the JSON file), redirects to /home with hero updated. On Cancel: returns to /Kuber with basket intact.
+On Confirm: saves the basket through `dataStore.ts` (Supabase, or the browser in demo mode), redirects to /home with hero updated. On Cancel: returns to /Kuber with basket intact.
 
 ### 3.5 /rebalance — The decision-and-commit surface ⭐
 
@@ -292,7 +297,7 @@ Voice + text panel. Streams from `narrate()` in `@investiq/kuber`.
 
 Examples:
 - *Drift:* "You're 65% in stocks but your target is 60%. Want me to rebalance?"
-- *Scenario market-drop-20:* "If markets drop 20% from here, your portfolio goes from $22,300 to $19,500. Here's how to soften the blow."
+- *Scenario market-drop-20:* "If markets drop 20% from here, your portfolio goes from $5,000 to about $4,308. Here's how to soften the blow."
 - *Panic:* "Markets are jumpy. Let's bring you a bit closer to your target so a drop hurts less."
 
 #### Section 3 — Receipt (~2/3 of viewport)
@@ -302,12 +307,12 @@ The transparent receipt:
 - Before/After donut charts side-by-side
 - Trade cards with expandable "Why this trade"
 - Cost line items: "Tax cost: $0", "Trade fees: $0"
-- Goal impact line items, one per goal: "House deposit goal: improves by 1 month", "Retirement goal: unchanged"
+- Goal impact line items, one per goal: "House down payment: about 1 month later", "Retirement: about 7 months later"
 - Confirm + Cancel buttons
 
 **On Confirm:**
 - (Optional polish) Animate trades applying
-- **Persist to Supabase:** update the user’s `portfolios` row (`as_of`, `summary`, `allocation`, `updated_at`) and each affected `holdings` row (`quantity`, `current_value`, unrealized fields, `weight_in_portfolio`, `updated_at`); remove dust positions. Implementation: `apps/web/src/lib/applyRebalanceCommit.ts` (column subset matches `02_supabase_seed_mock_data.sql`). RLS applies with the browser session.
+- **Persist through `dataStore.ts`.** With Supabase: update the user’s `portfolios` row (`as_of`, `summary`, `allocation`, `updated_at`) and each affected `holdings` row (`quantity`, `current_value`, unrealized fields, `weight_in_portfolio`, `updated_at`); remove dust positions. Implementation: `apps/web/src/lib/applyRebalanceCommit.ts` (column subset matches `02_supabase_seed_mock_data.sql`). RLS applies with the browser session.
 - Redirect to `/home` (next load reads updated rows from Supabase)
 
 **Reached from:** top-level nav · /home "Run a scenario" · /panic "Run a scenario" (`/rebalance?source=scenario`) or "I want to do something protective" (`/rebalance?source=panic`) · floating widget redirect on quantitative questions
@@ -316,9 +321,9 @@ The transparent receipt:
 
 Full-page takeover. NO left nav (just "← Back to Home" link top-left).
 
-- Cooler cream background (#F5F2EC)
+- Calm dark background (`backgroundPanic`)
 - Centered content max 600px
-- Top: soft gradient orb illustration (200px, muted teal-to-cream)
+- Top: soft gradient orb illustration (200px, muted teal)
 - Hero: "Take a breath." 48px serif
 - Subhero: "Most of the time, the right thing to do is nothing." muted gray
 - Three large option cards stacked vertically:
@@ -337,14 +342,14 @@ Single-column form, max-width 720px. Sections:
 - **Voice** — toggle: "Let Kuber speak out loud" + voice preview button
 - **Currency** — dropdown (USD locked for demo)
 
-Save button at bottom. Updates in-memory user_profile, shows toast "Saved."
+Save button at bottom. Saves through `dataStore.ts` and shows a toast. In demo mode only, a "Reset demo data" control clears the browser's edits.
 
 ### 3.8 /profile
 
 Single-column, max-width 720px. Sections:
 - **About me** — name, age, occupation, location (read-only for demo)
 - **Financial snapshot** — annual income, monthly savings, dependents, emergency fund months (editable)
-- **Goals** — cards per goal: name, target amount, current progress (progress bar), target date, priority. "+ Add goal" button.
+- **Goals** — cards per goal: name, target amount, current progress (progress bar), target date, priority, edit and delete (with an inline confirm). "+ Add goal" button. Past dates are rejected.
 - **Risk profile summary** — read-only: "You're a Balanced investor with medium risk tolerance."
 
 ### 3.9 /extension
@@ -354,10 +359,9 @@ Static informational page.
 - Top: "← Back to Home" link
 - Hero: "Chrome Extension" 64px serif
 - Subhero: "Kuber follows you across the web to answer money questions in context."
-- IMPORTANT: search Figma export for any "Sage" references and replace with "Kuber"
 - Demo tabs: "Apple.com Demo" / "CNBC Article Demo" / "Gmail Demo"
-- Below tabs: side-by-side mockups
-- Bottom: "Install for Chrome" button
+- Below tabs: drawings in our own style, with no copied logos or article text. Gmail shows that Kuber stays off the inbox.
+- Bottom: install steps. A download button appears only when the server has an extension build; otherwise it links to the source.
 
 ### 3.10 /help
 
@@ -365,7 +369,7 @@ Single-page glossary + FAQ.
 
 - **Quick glossary** — accordion: P/E, dividend yield, expense ratio, beta, market cap, NAV, AUM, etc. Plain-language explanations matching the (i) tooltips throughout the app.
 - **Common questions** — FAQ cards
-- **Contact us** — placeholder
+- **Contact** — says there is no support team and points to the GitHub project
 
 The (i) tooltips have a "see full glossary →" link to /help.
 
@@ -461,7 +465,7 @@ Model `openai/gpt-oss-120b` (Groq removed `llama-3.3-70b-versatile`). OpenAI-com
 
 ### 6.2 Voice
 
-- **STT:** Browser Web Speech API. In `apps/web` and `apps/extension`, NOT this package.
+- **STT:** Browser Web Speech API. In `apps/web` only, NOT this package.
 - **TTS:** ElevenLabs streaming. Voice **Daniel**. Model `eleven_turbo_v2_5`. Env: `ELEVENLABS_*`.
 
 Latency budget: end of user speech → first audio: under 2s. Stream Groq sentence-by-sentence into ElevenLabs.
@@ -513,8 +517,8 @@ Next.js 16 App Router · TypeScript strict · Tailwind · shadcn/ui · Recharts 
 | `/api/engine/scenario` | POST | Run a scenario, return ScenarioResult |
 | `/api/engine/rebalance` | POST | Generate rebalance recommendation |
 | `/api/engine/matches` | POST | Generate /Kuber matches based on filters |
-| `/api/portfolio` | GET | Optional helper route for current portfolio state (implementation-specific; Supabase-backed in current build) |
-| `/api/portfolio/commit` | POST | Optional helper route for commit flow (implementation-specific) |
+| `/api/status` | GET | Tells the extension popup if the app is reachable, in demo mode, or signed in |
+| `/api/extension/download` | GET | Zips the extension build if there is one, else 404 |
 
 ### 7.3 Auth
 
@@ -522,7 +526,7 @@ Supabase auth with one seeded demo user (Priya). Supports email/password and Goo
 
 ### 7.4 Floating Kuber widget
 
-In `apps/web/src/components/FloatingKuber.tsx`, mounted in root layout. Hidden on `/Kuber/*`, `/rebalance/*`, and `/panic` via pathname check.
+In `apps/web/src/app/components/FloatingKuber.tsx`, mounted in root layout. Hidden on `/Kuber/*`, `/rebalance/*`, and `/panic` via pathname check.
 
 ### 7.5 Source the Figma Make output
 
@@ -541,20 +545,20 @@ Plasmo · React · Manifest V3 · content script + popup + background.
 
 ### 8.2 What it does
 
-Click extension icon → injected overlay slides in from right side of current page → Kuber chat with page context → user voice/text-chats → close.
+Click extension icon → injected overlay slides in from right side of current page → Kuber chat with page context → user types (replies can be played aloud) → close.
 
 ### 8.3 Demo path (Day 1)
 
-1. Priya on a CNBC article about RBI rates
+1. Priya on a news article about interest rates
 2. Clicks extension icon
-3. Overlay appears, Kuber voice-greets, ties article to her bond fund
+3. Overlay appears, Kuber greets her in text and ties the article to her bond fund
 4. Closes overlay
 
-Hardcode the response. Live `${NEXT_PUBLIC_APP_URL}/api/kuber/chat` for ad-hoc questions.
+The greeting is prepared text. Questions go to `${PLASMO_PUBLIC_APP_URL}/api/kuber/chat`.
 
 ### 8.4 Settings popup
 
-Toolbar popup ~320×400px. Sign-in status, voice on/off toggle, "Open full app" button. NOT a clone of /home.
+Toolbar popup ~320×400px. Connection and sign-in status, voice on/off toggle, "Open full app" button. NOT a clone of /home.
 
 ---
 
@@ -562,22 +566,25 @@ Toolbar popup ~320×400px. Sign-in status, voice on/off toggle, "Open full app" 
 
 In `packages/ui/src/tokens.ts`.
 
+Dark only. The file is the source of truth; these are the main values:
+
 ```
-background:        #FAF8F5  warm off-white
-backgroundPanic:   #F5F2EC  cooler cream (/panic only)
-text:              #1A2438  deep navy
-textMuted:         #6B7B8C  muted blue-gray
-accent:            #3D7A6F  muted teal — primary CTAs, Kuber
-coral:             #E8836B  warm coral — "I'm freaking out" only
-green:             #7BA888  soft green — healthy
-amber:             #D4A574  soft amber — caution
-border:            #E8E4DC
-cardBg:            #FFFFFF
+background:        #0b0d12
+backgroundPanic:   #0e1015  /panic only
+surface:           #131722  sidebar, sticky bars
+cardBg:            #121724
+border:            #2e3445
+text:              #edf0f7
+textMuted:         #a0a8bc
+accent:            #2dd4bf  teal: primary buttons, Kuber
+coral:             #f08078  "I'm freaking out", large falls
+green:             #4ade93  healthy
+amber:             #e8bd5c  caution
 ```
 
 Type: Inter for UI, DM Serif Display for hero sentences and big numbers.
 Radii: 8 / 12 / 16 / 24 / pill.
-NO red except real errors. Today's Change negative is muted gray, not red.
+NO red except real errors. Today's Change is muted gray for small moves.
 
 ---
 
@@ -586,7 +593,7 @@ NO red except real errors. Today's Change negative is muted gray, not red.
 - **Web app:** Netlify, connected to GitHub `main` branch. Auto-deploy on push.
 - **Extension:** Loaded unpacked from `apps/extension/build/chrome-mv3-prod` for the demo.
 
-Env vars on Netlify match `.env.example`. Person 2 sets keys; Person 1 deploys.
+Env vars on Netlify match `.env.example`. **Nothing is deployed right now.**
 
 ---
 
@@ -616,14 +623,14 @@ If a judge asks "how would you scale?": production Supabase/Postgres hardening o
 
 1. Priya logs in (or pre-logged on demo machine)
 2. /home renders with hero, three numbers, journey chart, ask-Kuber chips, "what you should know today," holdings preview
-3. Tap an "Ask Kuber" chip → floating widget opens with question pre-filled → Groq response streams + ElevenLabs voice plays within 2s
-4. Navigate to /current → grid with one amber-bordered card
-5. Tap amber card → /current/[symbol] detail with "How this fits your portfolio" panel
+3. Tap an "Ask Kuber" chip → floating widget opens with question pre-filled → response streams (a labelled prepared answer without a Groq key); a Listen button plays it with ElevenLabs
+4. Navigate to /current → grid with amber borders on holdings that fit less well
+5. Tap an amber card → /current/[symbol] detail with "How this fits your portfolio" panel
 6. Tap (i) icon → popover with plain explanation
 7. Back to /home → tap "I'm freaking out" → /panic with calm treatment
 8. Tap "Run a scenario" → `/rebalance?source=scenario` (scenario mode; picker shows “What if the market drops 20%?” and related scenarios).
-9. `/rebalance` runs the engine client-side (`/api/engine/rebalance`, `/api/engine/scenario` as needed). Narration today is primarily engine-derived text on-page; streamed Kuber + voice is Person 2. Receipt shows engine before/after, trade cards with “why,” tax/fees, goal impact, **Confirm changes**.
-10. Tap **Confirm changes** → Supabase `portfolios` / `holdings` update → navigate to `/home` with data loaded from DB on next fetch.
+9. `/rebalance` runs the engine client-side (`/api/engine/rebalance`, `/api/engine/scenario` as needed). Narration is streamed and number-checked, or engine-written text without a key. Receipt shows engine before/after, trade cards with “why,” tax/fees, goal impact, **Confirm changes**.
+10. Tap **Confirm changes** → the portfolio is saved (Supabase, or the browser in demo mode) → `/home` shows the new total.
 11. Bonus path: /Kuber → filters drawer → fill out → Apply & Start → matches appear → +Add → popup → Add to basket → Review & Confirm → /home updated
 
 If steps 3, 9, or 10 break, demo fails. Everything else is recoverable on the fly.

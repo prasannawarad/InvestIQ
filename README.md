@@ -4,12 +4,36 @@ Portfolio management for beginner investors. Built for the Goldman Sachs / UTD J
 
 InvestIQ helps a non-savvy user track investments, understand risk in plain language, and rebalance with confidence — including during scary headlines. **Kuber** is the AI guide woven through every surface: a calm, patient narrator who never uses jargon without translating it.
 
-The product is intentionally narrow: it follows one user (Priya, a 38-year-old teacher with a $22.3K portfolio, a 3-year house goal, and a 26-year retirement goal) through a three-day demo arc covering education, exploration, and a market shock.
+The product is intentionally narrow: it follows one user (Priya, a 38-year-old teacher with a $5,000 portfolio, a house goal for 2029 and a retirement goal for 2052) through a three-day demo arc covering education, exploration, and a market shock.
+
+![Home page with total value, today's change and health score](docs/screenshots/home.png)
+
+## Status
+
+**There is no live demo right now.** The old hosting is down because its Supabase project no longer exists. Everything below runs locally with no keys: `pnpm install && pnpm dev`, then "Enter demo account".
+
+| | |
+|---|---|
+| Works with no keys | Every page, all portfolio math, saving edits in your browser, prepared Kuber answers (labelled as such) |
+| Needs a Groq key | Live Kuber answers |
+| Needs ElevenLabs keys | Hearing Kuber (the Listen buttons) |
+| Built, not checked against the real service | Supabase sign-in and saving, Groq and ElevenLabs since the December 2026 rewrite, Netlify settings |
+| Example data | News items, chart history, stock key stats, and every investment on `/Kuber` |
+| Not built | Notifications (the preference is saved, nothing is sent), brokerage connections, live prices |
+
+| Rebalance receipt | A holding explained |
+|---|---|
+| ![Rebalance page for a 20% market drop, with trades and before/after charts](docs/screenshots/rebalance.png) | ![Holding page with fit, tax and a jargon explanation](docs/screenshots/holding.png) |
+| **Finding investments** | **Kuber on a news page (extension)** |
+| ![Kuber page with ranked matches](docs/screenshots/discovery.png) | ![Extension panel open on a test article](docs/screenshots/extension.png) |
+
+More: [Kuber widget](docs/screenshots/kuber-widget.png), [profile](docs/screenshots/profile.png), [phone view](docs/screenshots/home-mobile.png). All were taken in demo mode with no keys, so Kuber's replies are the prepared ones.
 
 ---
 
 ## Table of contents
 
+- [Status](#status)
 - [What it does](#what-it-does)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
@@ -34,15 +58,16 @@ InvestIQ has three Kuber-powered surfaces and one shared portfolio engine.
 **Web app surfaces**
 - `/home` — dashboard with a plain-language hero sentence, three core stats, a journey chart, ask-Kuber prompt chips, and a holdings preview.
 - `/current` — holdings grid with per-holding fit scores; click through to `/current/[symbol]` for a detail page that explains *why* a holding fits (or doesn't) the user's risk profile, horizon, and goals.
-- `/Kuber` — discovery agent. Filter by goal, risk, and theme; the engine returns ranked candidates with a `why_match` rationale; tap one for `/Kuber/preview/[symbol]` (research layout); add to a basket and **Review & Confirm** writes the new holding to Supabase.
-- `/rebalance` — three modes (drift, scenario, panic) with a transparent trade receipt: tax cost, fees, and projected goal impact. Every trade has a "Why this trade" expansion. Confirm persists to Supabase.
+- `/Kuber` — discovery agent. Filter by goal, risk, and theme; the engine returns ranked candidates with a `why_match` rationale; tap one for `/Kuber/preview/[symbol]` (research layout); add to a basket and **Review & Confirm** saves the new holdings.
+- `/rebalance` — three modes (drift, scenario, panic) with a transparent trade receipt: tax cost, fees, and projected goal impact. Every trade has a "Why this trade" expansion. Nothing is saved until you confirm.
 - `/panic` — calm full-page response to a market shock. The default message is "Take a breath. Most of the time, the right thing to do is nothing."
-- `/settings` — preference form (communication tone, notification frequency, voice on/off, risk profile). **Save persists to Supabase** (`profiles.preferences` JSONB + `profiles.risk_profile` JSONB).
-- `/profile`, `/help`, `/extension` — user identity & goals, glossary/FAQ, and the extension explainer page.
+- `/settings` — tone, notification preference, voice on/off and risk level. In demo mode it can also reset the demo data.
+- `/profile` — edit your finances; add, edit and delete goals.
+- `/help`, `/extension` — glossary and FAQ, and the extension explainer with install steps.
 
-**Floating Kuber widget** — a draggable bottom-right chat bubble present on every web route. Streams responses from Groq, can speak via ElevenLabs, exposes suggestion chips, and carries page context into the system prompt.
+**Floating Kuber widget** — a chat bubble at the bottom right of every page except `/Kuber`, `/rebalance` and `/panic`. It streams replies from Groq, takes speech input where the browser supports it, and can read replies aloud with ElevenLabs.
 
-**Chrome extension** — a Plasmo MV3 build that injects the same Kuber bubble + panel into any web page (e.g., a CNBC article). The extension calls the deployed web app's `/api/kuber/*` endpoints with a snippet of page context, so Kuber can answer "what does this mean for my portfolio?" while the user reads the news.
+**Chrome extension** — a Plasmo MV3 build that puts a Kuber button and panel on web pages (not on Gmail or InvestIQ itself). It calls the web app's `/api/kuber/*` endpoints with a short part of the page, so Kuber can answer "what does this mean for my portfolio?" while the user reads the news.
 
 **Engine** — deterministic portfolio math (no LLM, no unseeded RNG). Computes drift, simulates scenarios, generates rebalance recommendations, ranks discovery matches, and projects months-to-goal under post-trade allocation.
 
@@ -97,7 +122,7 @@ Three rules the architecture enforces:
 | Auth | Supabase Auth (email/password + Google OAuth) | Cookie-based SSR via `@supabase/ssr` |
 | Database | Supabase Postgres with RLS | Row-level isolation per user |
 | LLM | Groq, default `openai/gpt-oss-120b` | OpenAI-compatible streaming API, low latency |
-| Voice | Web Speech API (STT) + ElevenLabs (TTS) | Streaming voice playback for narration |
+| Voice | Web Speech API (input, web app only) + ElevenLabs (playback) | No speech model of our own to run |
 | Extension | Plasmo 0.90.5 (Chrome MV3) | React content script + popup with hot reload |
 | Build | Turborepo + pnpm workspaces | Parallel dev, shared TS config, workspace deps |
 | Lang | TypeScript 5 (strict) across all packages | One type system end-to-end |
@@ -136,7 +161,8 @@ InvestIQ/
 ├── scripts/
 │   ├── setup-web.sh                 # One-time scaffold (idempotent)
 │   └── setup-extension.sh           # One-time scaffold (idempotent)
-├── DEMO.md                          # 5.5-min demo script (do not deviate)
+├── docs/screenshots/                # Images used in this README
+├── DEMO.md                          # 5.5-min demo script
 ├── PROJECT_SPEC.md                  # Full product + technical spec
 ├── CODEX.md                         # 30s onboarding for new contributors
 ├── pnpm-workspace.yaml
@@ -152,9 +178,12 @@ InvestIQ/
 
 - **Node.js ≥ 20** (tested on 24.x)
 - **pnpm ≥ 9** — install via `corepack enable && corepack prepare pnpm@9.12.0 --activate`
-- A **Supabase project** (free tier works) with the SQL files in [files/](files/) applied
+
+Optional, for live services:
+
+- A **Supabase project** with the SQL files in [files/](files/) applied
 - A **Groq API key** ([console.groq.com](https://console.groq.com))
-- An **ElevenLabs API key** + voice ID ([elevenlabs.io](https://elevenlabs.io)) — only needed for voice narration; chat works without it
+- An **ElevenLabs API key** and voice ID ([elevenlabs.io](https://elevenlabs.io))
 
 ### Clone and install
 
@@ -174,10 +203,10 @@ To use live services, create the env files — see [Environment variables](#envi
 
 ```bash
 # Web app
-touch apps/web/.env.local
+cp apps/web/.env.example apps/web/.env
 
-# Extension
-cp apps/extension/.env.example apps/extension/.env.development
+# Extension (only if the web app is not on http://localhost:3000)
+cp apps/extension/.env.example apps/extension/.env
 ```
 
 Fill in your Supabase, Groq, and ElevenLabs credentials.
@@ -219,15 +248,15 @@ Tests cover the engine, `packages/kuber` and the web app's lib and API routes. G
 1. Open `chrome://extensions`
 2. Enable **Developer mode** (top right)
 3. Click **Load unpacked**
-4. Select [apps/extension/build/chrome-mv3-dev](apps/extension/build/)
+4. Select `apps/extension/build/chrome-mv3-dev` (while `pnpm dev` runs) or `apps/extension/build/chrome-mv3-prod` (after `pnpm build:extension`)
 
-The extension hot-reloads when you edit files in `apps/extension/`.
+The app address is fixed when the extension is built, from `PLASMO_PUBLIC_APP_URL`. After a production build, `/extension` also offers it as a zip.
 
 ---
 
 ## Environment variables
 
-### `apps/web/.env.local`
+### `apps/web/.env`
 
 ```bash
 # Force demo mode even when Supabase is set (optional, read at build time)
@@ -250,7 +279,7 @@ ELEVENLABS_MODEL_ID=eleven_turbo_v2_5     # optional
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-### `apps/extension/.env.development`
+### `apps/extension/.env`
 
 ```bash
 PLASMO_PUBLIC_APP_URL=http://localhost:3000
@@ -292,8 +321,8 @@ If Groq is not set up or fails, Kuber gives a prepared answer from [packages/kub
 | `/Kuber/preview/[symbol]` | Discovery preview (research layout) |
 | `/rebalance` | Drift / scenario / panic modes with trade receipt |
 | `/panic` | Calm full-page response to a market shock |
-| `/settings` | Preferences (saves to Supabase `profiles`) |
-| `/profile` | Identity + goals |
+| `/settings` | Preferences, and demo reset in demo mode |
+| `/profile` | Edit finances and goals |
 | `/help` | Glossary + FAQ |
 | `/extension` | Extension explainer + install instructions |
 
@@ -313,8 +342,15 @@ If Groq is not set up or fails, Kuber gives a prepared answer from [packages/kub
 |---|---|---|
 | `/api/kuber/chat` | POST | Streaming chat with portfolio + market context injected |
 | `/api/kuber/narrate` | POST | Narrate a rebalance recommendation in plain language |
-| `/api/kuber/jargon` | POST | One-sentence translation of a finance term |
+| `/api/kuber/jargon` | POST | Plain explanation of a finance term |
 | `/api/kuber/speak` | POST | ElevenLabs TTS for an arbitrary string |
+
+**Extension:**
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/api/status` | GET | Popup status: demo mode or signed in |
+| `/api/extension/download` | GET | The extension build as a zip, or 404 if there is none |
 
 ---
 
@@ -354,7 +390,7 @@ Zod schemas (Portfolio, Holding, UserProfile, Goal, Trade, RebalanceRecommendati
 
 Design tokens only (no shared React components — those live with `apps/web`).
 
-- **Colors:** dark-first palette. Accent teal `#2dd4bf`, coral `#f08078`, success green, amber, background `#06090f`, surface `#0b1018`.
+- **Colors:** dark-first palette. Accent teal `#2dd4bf`, coral `#f08078`, success green, amber, background `#0b0d12`, surface `#131722`.
 - **Typography:** DM Serif Display (serif) + Inter (sans). Sizes from `tiny` (12px) to `hero` (48px).
 - **Spacing:** xs 4px → xxl 64px.
 
@@ -391,30 +427,27 @@ Creates Priya's demo account in `auth.users` (with a linked Google identity for 
 - **`/rebalance` Confirm** → [apps/web/src/lib/applyRebalanceCommit.ts](apps/web/src/lib/applyRebalanceCommit.ts) updates `portfolios` and `holdings`
 - **`/Kuber` Review & Confirm** → [apps/web/src/lib/applyDiscoveryCommit.ts](apps/web/src/lib/applyDiscoveryCommit.ts) inserts a new holding
 - **`/settings` Save** → [apps/web/src/app/settings/page.tsx](apps/web/src/app/settings/page.tsx) updates `profiles.preferences` + `profiles.risk_profile`
+- **`/profile`** → `profiles.financial_context` and `goals`
+
+All of these go through [apps/web/src/lib/dataStore.ts](apps/web/src/lib/dataStore.ts), which saves to the browser in demo mode.
 
 ---
 
 ## Demo data and the Priya narrative
 
-The demo follows **Priya Sharma**, a 38-year-old teacher in Mumbai with a $22.3K portfolio (7 holdings across equity, debt, gold, cash), and two goals: a house in 3 years and retirement in 26.
+The demo follows **Priya Sharma**, a 38-year-old schoolteacher in Dallas with $5,000 in 13 holdings (10 stocks, a bond fund, a gold fund and a cash fund). Her mix is 65% stocks, 25% bonds, 5% gold and 5% cash, against a target of 60/30/5/5. She has two goals: a house down payment by June 2029 and retirement in January 2052.
 
 The 5.5-minute demo arc lives in [DEMO.md](DEMO.md):
 
 | Beat | Time | What's shown |
 |---|---|---|
 | Intro | 30s | Meet Priya — who she is, what she has, what she wants |
-| Day 1 — Education | 60s | Priya reads a CNBC article. Chrome extension overlay appears. Kuber explains how RBI rates affect her bond fund. Recommendation: do nothing. |
-| Day 2 — Exploration | 90s | `/home` → ask-Kuber chip → `/current` → fit-score amber card → `/current/[symbol]` → jargon tooltip → `/Kuber` discovery |
-| Day 3 — Panic | 120s | Market-drop push → `/panic` → "Run scenario" → `/rebalance` market-drop-20 → Kuber narration → trade receipt → Confirm → `/home` updated |
+| Day 1 — Education | 60s | Priya reads an article about interest rates. The extension panel opens and Kuber relates it to her bond fund (25% of her money). No action needed. |
+| Day 2 — Exploration | 90s | `/home` → ask-Kuber chip → `/current` → fit scores → `/current/[symbol]` → jargon explanation |
+| Day 3 — Panic | 120s | Scary headlines → `/panic` → "Run a scenario" → `/rebalance` for a 20% drop ($5,000 → about $4,308 if she did nothing) → four small trades, $3 tax → Confirm → `/home` shows $4,997 |
 | Outro | 30s | Three surfaces, one Kuber, full transparency |
 
-**Do not deviate from the script.** Every feature decision is filtered through *"does this serve the demo?"*
-
-Demo-day rules (Person 4's responsibility, see [DEMO.md](DEMO.md)):
-- Recorded backup video locked in before judging
-- Locked Chrome demo profile (no extensions, no autofill, no signed-in personal accounts)
-- Three full dry runs the morning of
-- No live ad-libbing of Kuber prompts during judging
+Presenter notes are at the end of [DEMO.md](DEMO.md).
 
 ---
 
@@ -431,12 +464,14 @@ Demo-day rules (Person 4's responsibility, see [DEMO.md](DEMO.md)):
 
 ## Team
 
-| Person | Owns | Status |
-|---|---|---|
-| **1 — Shell** | `apps/web`, `packages/ui`, all primary app routes | Shipped: all routes, `/settings` Save → Supabase, `/extension` explainer |
-| **2 — Kuber** | `packages/kuber`, floating widget, voice pipeline | Shipped: Groq streaming, ElevenLabs TTS, system prompt, context serialization, `/api/kuber/*` endpoints, demo fallbacks |
-| **3 — Engine** | `packages/engine`, `/rebalance`, `/api/engine/*`, Supabase commit on Confirm | Shipped: all engine math + tests, three rebalance modes, trade receipt, "Why" expansion. Optional polish: streaming LLM narration on `/rebalance` |
-| **4 — Extension + Polish** | `apps/extension`, demo execution, backup recording | Shipped: Plasmo MV3 build, draggable bubble, `KuberPanel`, content script, contextual chat. Remaining: execute [DEMO.md](DEMO.md) checklist (backup video, locked profile, dry runs) |
+Built by four people at the hackathon:
+
+| Person | Owned |
+|---|---|
+| **1: Shell** | `apps/web`, `packages/ui`, the main pages |
+| **2: Kuber** | `packages/kuber`, floating widget, voice, `/api/kuber/*` |
+| **3: Engine** | `packages/engine`, `/rebalance`, `/api/engine/*` |
+| **4: Extension** | `apps/extension`, demo |
 
 ---
 
@@ -447,7 +482,6 @@ Demo-day rules (Person 4's responsibility, see [DEMO.md](DEMO.md)):
 - **No LLM in the engine.** [packages/engine](packages/engine) is deterministic; same inputs → same outputs.
 - **Plain language, no jargon.** If a finance term shows up in UI copy, it must have a tooltip or be translated by Kuber.
 - **Colors come from `@investiq/ui` tokens.** Don't hardcode hex values in components.
-- **Don't deviate from the demo script.** See [DEMO.md](DEMO.md).
 
 ---
 

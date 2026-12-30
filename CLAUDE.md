@@ -59,7 +59,7 @@ packages/config/ # Shared TypeScript config
 ## Architecture
 
 ### Data Flow
-1. **Auth** — Supabase SSR client in route handlers; never in client components
+1. **Auth** — `@supabase/ssr` on both sides, so the session lives in cookies: `createBrowserClient` in `lib/supabase.ts`, a server client in route handlers. Checked with a faked network only, never against a real project
 2. **Portfolio context** — `packages/kuber` serializes `UserProfile + Portfolio + MarketContext` into Groq system prompts via `serializeKuberContext()`
 3. **LLM** — Groq, default model `DEFAULT_GROQ_MODEL` in `packages/kuber/src/model.ts` (`openai/gpt-oss-120b`), overridden by `GROQ_MODEL`. Live first; any failure falls back to `demo-responses.ts` or engine-written text — never remove those
 4. **Engine** — All rebalancing and scenario math is deterministic (no LLM); only lives in `packages/engine`
@@ -76,10 +76,10 @@ packages/config/ # Shared TypeScript config
 | `/Kuber/preview/[symbol]` | Discovery preview research layout |
 | `/rebalance` | Drift / scenario / panic modes with trade receipt |
 | `/panic` | Calm full-page response to a market shock |
-| `/settings` | Preferences form — saves to Supabase `profiles.preferences` + `profiles.risk_profile` JSONB |
-| `/profile` | Identity + goals |
-| `/help` | Glossary + FAQ |
-| `/extension` | Extension explainer + install instructions |
+| `/settings` | Preferences, voice switch, and "Reset demo data" (demo mode only) |
+| `/profile` | Edit finances; add, edit, delete goals (rules in `lib/profileForm.ts`) |
+| `/help` | Glossary (`lib/glossary.ts`, shared with the (i) explanations) + FAQ |
+| `/extension` | Extension explainer + install steps; download button only if a build exists on the server |
 
 ### API Routes (`apps/web/src/app/api/`)
 
@@ -92,18 +92,21 @@ packages/config/ # Shared TypeScript config
 | `/api/engine/matches` | Discovery candidates (POST with filters) |
 | `/api/engine/rebalance` | Rebalance math + receipt; send `goals` to get goal impacts |
 | `/api/engine/scenario` | What-if scenario projections |
+| `/api/status` | `{ app, demo, signedIn }` for the extension popup |
+| `/api/extension/download` | Zips `apps/extension/build/chrome-mv3-prod`, or 404 |
 
 ### Route Deep-Link Parameters
 
 - `/rebalance?source=panic` — Conservative bias
 - `/rebalance?source=scenario&name=market-drop-20` — What-if scenario mode (also: `market-drop-30`, `inflation-stays-high`, `withdraw-20-percent`, `lose-job-need-emergency`)
-- `/Kuber/preview/[symbol]?score=` — Pre-computed fit score passed from discovery basket
+- `/Kuber/preview/[symbol]?score=` — Pre-computed match score passed from discovery
+- `/home?ask=...` — Opens the widget with a question filled in (used by `/panic`)
 
 ### Kuber Surfaces — Architectural Rule
 
 Three surfaces, one agent — **do not conflate them**:
 - `/Kuber` — Discovery only (filters → match candidates → add → confirm). **No chat panel here.**
-- Floating widget (`FloatingKuber.tsx`) — Quick Q&A and jargon; present on all non-auth pages. Communicates via `src/lib/floatingKuberEvents.ts` custom event bus (e.g., pre-fill from Ask-Kuber chips).
+- Floating widget (`FloatingKuber.tsx`) — Quick Q&A and jargon; hidden on `/Kuber`, `/rebalance` and `/panic`. Communicates via `src/lib/floatingKuberEvents.ts` custom event bus (e.g., pre-fill from Ask-Kuber chips).
 - Chrome extension (`apps/extension/`) — Plasmo MV3, Shadow DOM isolation. Posts to `/api/kuber/chat` on the deployed web app. Uses injected CSS keyframes (not Framer Motion) for animations due to shadow DOM constraints.
 
 ### Kuber Route Replies
@@ -116,7 +119,7 @@ Three surfaces, one agent — **do not conflate them**:
 | otherwise (extension) | `{ message, fallback, reason? }` |
 
 - Any Groq failure (no key, 404, 429, timeout, empty or cut-off reply) is a **200 with `fallback: true`**. Provider error text stays in `groq.ts`; only a reason code leaves it.
-- Parse replies only with `streamKuberReply()` (progressive) or `readKuberChatResponse()` (buffered) from `packages/kuber`. In the web app use `lib/kuberClient.ts`.
+- Parse streams only with `streamKuberReply()` from `packages/kuber`. In the web app use `lib/kuberClient.ts`. The extension reads the JSON form.
 - A `ReadingContext` (`{ title, url, excerpt, classified }`) in the chat body is quoted in the prompt as third-party text, never as portfolio data.
 - `OPTIONS` sends `Access-Control-Allow-Private-Network: true` so an HTTPS extension page can call localhost.
 - **Limits:** bodies over 100 KB get 413, schemas in `lib/requestSchemas.ts` give 400. `lib/rateLimit.ts` allows 20 LLM calls and 10 speech calls per IP per minute, counted in memory per server instance (best effort only). Over the LLM limit visitors get the prepared reply; over the speech limit, a 429.
@@ -142,7 +145,14 @@ Three surfaces, one agent — **do not conflate them**:
 - **Bubble position**: persisted via `saveBubblePosition()` with viewport collision detection
 - Greeting message refreshes when the page fingerprint changes (SPA navigation detection)
 - Unread dot appears when page context changes while the panel is collapsed
-- Voice playback fetches from `/api/kuber/speak` and plays via native `Audio` element
+- Voice playback fetches from `/api/kuber/speak`; the popup has the on/off switch
+- **No microphone, on purpose:** a content script would ask for it in the host site's name
+- Requests carry no session, so with Supabase on, the extension still gets the demo portfolio
+
+### Voice in the Web App
+
+- **Input:** `lib/speechInput.ts` + `useSpeechInput.ts` (Web Speech API). The mic is hidden where unsupported, and the text goes into the box without being sent.
+- **Playback:** `lib/useKuberVoice.ts`, started by a Listen button. It obeys the Settings voice switch.
 
 ### Supabase → Typed Schema Translation
 
@@ -169,14 +179,9 @@ Seed data (Priya persona): `files/02_supabase_seed_mock_data.sql` — re-run to 
 - `/rebalance` Confirm → `applyRebalanceCommit.ts`
 - `/Kuber` Review & Confirm → `applyDiscoveryCommit.ts`
 - `/settings` Save → `savePreferences()`
-- `updateFinancialContext()`, `addGoal()`, `updateGoal()`, `deleteGoal()` → ready for the profile page
+- `/profile` → `updateFinancialContext()`, `addGoal()`, `updateGoal()`, `deleteGoal()`
 
-### Package Ownership
-
-- **Person 1:** `apps/web` (shell, `/home`, `/current`, `/panic`, `/settings`, `/profile`) + `packages/ui`
-- **Person 2:** `packages/kuber` + `/Kuber` discovery page + floating widget
-- **Person 3:** `packages/engine` + `/rebalance` + `/api/engine/*`
-- **Person 4:** `apps/extension` + demo execution
+Errors shown to people go through `lib/userError.ts`, so raw database text never reaches the page.
 
 ## Coding Standards
 
@@ -192,7 +197,7 @@ Seed data (Priya persona): `files/02_supabase_seed_mock_data.sql` — re-run to 
 
 Dark-first design system via `@investiq/ui/tokens` (injected as CSS variables in `apps/web/src/app/layout.tsx`):
 - **Accent:** Teal `#2dd4bf`, Coral `#f08078`
-- **Surfaces:** Background `#06090f`, Surface `#0b1018`
+- **Surfaces:** Background `#0b0d12`, Surface `#131722`
 - **Fonts:** DM Serif Display (headers) / Inter (body). Sizes from `tiny` (12px) to `hero` (48px)
 - **Spacing:** xs 4px → xxl 64px
 - **Fit score colors:** Green ≥80, Amber 60–79, Coral <60
@@ -200,7 +205,7 @@ Dark-first design system via `@investiq/ui/tokens` (injected as CSS variables in
 
 ## Demo Persona
 
-The entire demo is built around **Priya Sharma** — 38-year-old schoolteacher, $5,000 portfolio, two goals (house 3yr, retirement 26yr). Supabase seed SQL (`files/02_supabase_seed_mock_data.sql`) is the canonical runtime data; `packages/data/src/fixtures/` are the schema contracts and offline fallback. Re-run the seed SQL to reset demo state.
+The entire demo is built around **Priya Sharma** — 38-year-old schoolteacher in Dallas, $5,000 in 13 holdings, two goals (house 2029, retirement 2052). Supabase seed SQL (`files/02_supabase_seed_mock_data.sql`) is the canonical runtime data; `packages/data/src/fixtures/` are the schema contracts and offline fallback. Re-run the seed SQL to reset demo state.
 
 ## Local Demo Mode
 
@@ -208,11 +213,12 @@ On when `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` are missing
 - Sign-in is a synthetic Priya session flagged in `localStorage`. `supabase.ts` exports a stub that throws if used.
 - `getDashboardData` returns the fixtures plus this browser's edits. `demoStore.ts` keeps them under `investiq:demo-data:v1`, checks them with Zod on read and falls back to the fixtures if they are broken. Bump the version when the shape changes. `resetDemoData()` clears them.
 - The server cannot see localStorage, so `kuberClient.ts` sends the portfolio as `demoSnapshot` with each Kuber request. It is validated, and ignored when Supabase is configured. The extension has no snapshot, so it always gets the fixtures.
-- Both the fixtures and the Supabase seed hold a $5,000 portfolio. `DEMO.md` and `PROJECT_SPEC.md` still say $22,300.
+- The fixtures and the SQL seed hold the same $5,000 portfolio. Figures in `DEMO.md`, `README.md` and the spec come from running the engine on it, so re-check them after changing either.
+- Example data, labelled in the UI: chart history, stock key stats, `/Kuber` investments. Notifications are never sent.
 
 ## Deployment
 
-`apps/web/netlify.toml` holds the Netlify build settings. The site needs its package directory set to `apps/web` in the Netlify UI. Not yet verified on Netlify.
+`apps/web/netlify.toml` holds the Netlify build settings. The site needs its package directory set to `apps/web` in the Netlify UI. Not verified on Netlify, and nothing is deployed now (the old Supabase project is gone).
 
 ## Environment Variables
 
@@ -254,14 +260,14 @@ All functions are deterministic — no LLM, no network, no unseeded randomness. 
 - **`packages/engine/src/universe.ts`** is intentionally fictional — it exists only for `generateMatches()` scoring on `/Kuber`. Never use it as real financial data.
 - **Tests** — `packages/engine` (plain tsc + node script), `packages/kuber` and `apps/web/src/lib` (vitest, Groq always faked). No tests for React components, the extension, `packages/data` or `packages/ui`. CI (`.github/workflows/ci.yml`) runs type-check, lint, tests and an env-less web build.
 - **Groq token limit** — gpt-oss-120b allows 8,000 tokens a minute on small plans, counting prompt + history + reply. Keep `prompts/index.ts` short; `chat()` trims history to 12,000 characters.
-- **Known gap (Supabase mode)** — the browser client (`supabase.ts`) keeps its session in localStorage, but route handlers read it from cookies. So `/api/kuber/*` does not see the signed-in user and uses the demo profile. Fixing it means moving the browser client to `createBrowserClient` from `@supabase/ssr`.
 - **ElevenLabs latency budget** — target <2s to first audio chunk. `eleven_turbo_v2_5` is the required model; don't switch to larger models.
 - **Extension Shadow DOM** — Plasmo injects into an isolated shadow root. Use injected `<style>` CSS keyframes instead of Framer Motion for extension animations.
-- **Extension injection guard** — `shouldInjectOnCurrentPage()` in `contents/kuber.tsx` prevents the extension bubble from injecting on the InvestIQ web app itself (matches by origin).
+- **Extension injection guard** — `shouldInjectOnCurrentPage()` in `contents/kuber.tsx` keeps the bubble off the InvestIQ web app (matches by origin) and off Gmail. Plasmo 0.90.5 silently drops `exclude_matches`, so do not rely on it.
 - **Message history cap** — Both the extension and floating widget slice to the last 12 turns before sending to `/api/kuber/chat`. New surfaces must respect this limit to stay within Groq's token budget.
 
 ## Supplementary Docs
 
 - `CODEX.md` — 30-second pitch + quick onboarding
 - `PROJECT_SPEC.md` — Exhaustive product and API spec
-- `DEMO.md` — Word-for-word 5.5-min demo script (Priya's 3-day narrative)
+- `DEMO.md` — 5.5-min demo script (Priya's 3-day narrative)
+- `docs/screenshots/` — README images, taken in demo mode

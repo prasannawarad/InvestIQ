@@ -22,11 +22,7 @@ The schemas are the API. Anyone changing a JSON shape MUST update the schema fir
 
 ## Currency note
 
-The challenge persona is Indian (Priya, Pune), but we agreed to display dollars throughout the demo. Two options:
-1. Keep INR in fixtures, format as $ in the UI (lazy, judges may notice)
-2. Convert fixtures to USD with a believable US-equivalent persona
-
-Decide on Day 1 and stick to it. As of writing, fixtures are in USD with Priya's persona kept (cultural anchor for Kuber).
+All amounts are in USD. The demo persona is Priya Sharma in Dallas, Texas, with a $5,000 portfolio.
 
 ## Adding a new fixture field
 
