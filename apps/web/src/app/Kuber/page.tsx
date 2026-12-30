@@ -4,12 +4,14 @@ import type { DiscoveryFilters, MatchCandidate } from "@investiq/engine";
 import { ChevronDown, Play, Plus, Settings, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { colors, radii, shadows, typography } from "@investiq/ui/tokens";
+import { colors, fitScoreColor, radii, typography } from "@investiq/ui/tokens";
 import { applyDiscoveryCommit } from "../../lib/applyDiscoveryCommit";
-import { getDashboardData } from "../../lib/supabaseData";
-import { supabase } from "../../lib/supabase";
+import { maxAdd } from "../../lib/discovery";
+import { formatUsd } from "../../lib/format";
+import { useDashboard } from "../../lib/useDashboard";
+import { userMessage } from "../../lib/userError";
 import {
   investiqButtonStyle,
   investiqFieldStyle,
@@ -20,7 +22,9 @@ import {
   investiqTabStyle,
 } from "../../lib/investiqUi";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../lib/engineAdapter";
-import { useAuth } from "../components/auth/AuthProvider";
+import { Modal } from "../components/investiq/Modal";
+import { AddDialog } from "./AddDialog";
+import { ReviewDialog } from "./ReviewDialog";
 
 type Status = "standby" | "running";
 
@@ -45,8 +49,8 @@ const INDUSTRY_OPTIONS: { label: string; slug: string }[] = [
   { label: "Healthcare", slug: "healthcare" },
   { label: "Energy", slug: "energy" },
   { label: "Consumer", slug: "consumer" },
-  { label: "Agri", slug: "agriculture" },
-  { label: "Infra", slug: "infrastructure" },
+  { label: "Farming", slug: "agriculture" },
+  { label: "Infrastructure", slug: "infrastructure" },
   { label: "Industrials", slug: "industrials" },
   { label: "Bonds", slug: "fixed_income" },
   { label: "Commodities", slug: "commodities" },
@@ -55,9 +59,9 @@ const INDUSTRY_OPTIONS: { label: string; slug: string }[] = [
 
 type SizeSlug = "small" | "medium" | "large";
 const SIZE_OPTIONS: { label: string; slug: SizeSlug }[] = [
-  { label: "Small", slug: "small" },
-  { label: "Medium", slug: "medium" },
-  { label: "Large", slug: "large" },
+  { label: "Small growing", slug: "small" },
+  { label: "Medium growing", slug: "medium" },
+  { label: "Big established", slug: "large" },
 ];
 
 const GEO_OPTIONS: { label: string; slug: "domestic" | "international" }[] = [
@@ -78,16 +82,10 @@ const KEYWORD_OPTIONS = [
   { label: "Diversified", slug: "diversified" },
 ];
 
-function getFirstName(fullName: string | null | undefined): string {
-  const name = fullName?.trim();
-  if (!name) return "there";
-  return name.split(/\s+/)[0] ?? "there";
-}
-
 function toDisplaySize(value: string): string {
   if (value === "large") return "Big established";
   if (value === "medium") return "Medium growing";
-  return "Early growth";
+  return "Small growing";
 }
 
 function toTitleCase(value: string): string {
@@ -103,6 +101,7 @@ function toggleSetMember<T extends string>(set: Set<T>, key: T): Set<T> {
 
 function buildFiltersForApi(input: {
   budget: number;
+  cap: number;
   risk: RiskLevel;
   industries: Set<string>;
   sizes: Set<SizeSlug>;
@@ -112,7 +111,7 @@ function buildFiltersForApi(input: {
 }): DiscoveryFilters {
   return {
     money_to_invest: input.budget,
-    per_position_cap: Math.max(100, Math.round(input.budget / 3)),
+    per_position_cap: input.cap,
     industries: [...input.industries],
     sizes: input.sizes.size ? [...input.sizes] : [],
     risk: input.risk,
@@ -122,20 +121,42 @@ function buildFiltersForApi(input: {
   };
 }
 
+/** Kept while the tab is open, so opening a match and coming back does not lose the search or the basket. */
+let lastSearch: { status: Status; matches: Match[]; basket: BasketLine[]; budget: number | null; capInput: number | null } = {
+  status: "standby",
+  matches: [],
+  basket: [],
+  budget: null,
+  capInput: null,
+};
+
 export default function KuberPage() {
-  const { user } = useAuth();
+  const { userId, data, failed } = useDashboard();
   const router = useRouter();
-  const [status, setStatus] = useState<Status>("standby");
+  const [status, setStatus] = useState<Status>(lastSearch.status);
   const [showFilters, setShowFilters] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [basket, setBasket] = useState<BasketLine[]>([]);
-  const [budget, setBudget] = useState(500);
-  const [profileName, setProfileName] = useState(getFirstName(user?.user_metadata?.full_name));
-  const [equityShare, setEquityShare] = useState(65);
-  const [matches, setMatches] = useState<Match[]>([]);
+  const [basket, setBasket] = useState<BasketLine[]>(lastSearch.basket);
+  /** Null until the user types an amount; until then we suggest one month of savings. */
+  const [budgetInput, setBudgetInput] = useState<number | null>(lastSearch.budget);
+  const [capInput, setCapInput] = useState<number | null>(lastSearch.capInput);
+  const [matches, setMatches] = useState<Match[]>(lastSearch.matches);
   const [matchesLoading, setMatchesLoading] = useState(false);
-  const [matchesError, setMatchesError] = useState<string | null>(null);
+  const [matchesFailed, setMatchesFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [adding, setAdding] = useState<Match | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+
+  const savings = Number(data?.profile.financial_context.monthly_savings_capacity ?? 0);
+  const budget = budgetInput ?? Math.round(savings > 0 ? savings : 500);
+  const cap = capInput ?? Math.max(1, Math.round(budget * 0.25));
+  const filterError =
+    !Number.isFinite(budget) || budget <= 0
+      ? "Enter an amount above $0."
+      : !Number.isFinite(cap) || cap <= 0
+        ? "Enter a limit above $0."
+        : null;
+  const lines = basket.map((item) => ({ symbol: item.id, amount_usd: item.amount }));
 
   const [selectedIndustries, setSelectedIndustries] = useState(() => new Set<string>());
   const [selectedSizes, setSelectedSizes] = useState(
@@ -153,36 +174,21 @@ export default function KuberPage() {
   const [riskMode, setRiskMode] = useState<"profile" | RiskLevel>("profile");
 
   useEffect(() => {
-    let mounted = true;
-
-    async function init() {
-      if (!user?.id) return;
-      const data = await getDashboardData(supabase, user.id);
-      if (!mounted) return;
-      const byAsset = (data.portfolio.allocation as Record<string, unknown>).by_asset_class as Record<string, number>;
-      const monthlySavings = Number((data.profile.financial_context as Record<string, unknown>).monthly_savings_capacity ?? 500);
-      setProfileName(getFirstName(data.profile.name));
-      setBudget(Math.max(300, Math.min(2000, Math.round(monthlySavings * 0.02))));
-      setEquityShare(Math.round(Number(byAsset?.equity ?? 65)));
-    }
-
-    void init();
-    return () => {
-      mounted = false;
-    };
-  }, [user?.id]);
+    lastSearch = { status, matches, basket, budget: budgetInput, capInput };
+  }, [status, matches, basket, budgetInput, capInput]);
 
   async function startDiscovery() {
-    if (!user?.id) {
-      toast.error("Sign in to run discovery.");
+    if (!data) return;
+    if (filterError) {
+      setShowFilters(true);
       return;
     }
+    setShowFilters(false);
     setStatus("running");
     setMatchesLoading(true);
-    setMatchesError(null);
+    setMatchesFailed(false);
 
     try {
-      const data = await getDashboardData(supabase, user.id);
       const portfolio = mapDashboardToPortfolio(data);
       const userProfile = mapDashboardToUserProfile(data);
       const risk: RiskLevel =
@@ -190,6 +196,7 @@ export default function KuberPage() {
 
       const filters = buildFiltersForApi({
         budget,
+        cap,
         risk,
         industries: selectedIndustries,
         sizes: selectedSizes,
@@ -209,7 +216,7 @@ export default function KuberPage() {
       });
 
       if (!response.ok) {
-        throw new Error("Failed to generate matches");
+        throw new Error("matches");
       }
 
       const json = (await response.json()) as { matches: MatchCandidate[] };
@@ -224,8 +231,8 @@ export default function KuberPage() {
         why: match.why_match,
       }));
       setMatches(mapped);
-    } catch (err) {
-      setMatchesError(err instanceof Error ? err.message : "Failed to generate matches");
+    } catch {
+      setMatchesFailed(true);
       setMatches([]);
     } finally {
       setMatchesLoading(false);
@@ -233,40 +240,52 @@ export default function KuberPage() {
   }
 
   async function confirmDiscovery() {
-    if (!user?.id) {
-      toast.error("Sign in to save holdings.");
-      return;
-    }
-    if (basket.length === 0) {
-      toast.error("Add at least one discovery position first.");
-      return;
-    }
+    if (!data || lines.length === 0) return;
     setConfirming(true);
     try {
-      const dash = await getDashboardData(supabase, user.id);
-      await applyDiscoveryCommit(
-        dash,
-        basket.map((b) => ({ symbol: b.id, amount_usd: b.amount })),
-      );
-      toast.success("Discovery saved to your portfolio.", { description: "Your new holdings are on the home page." });
+      await applyDiscoveryCommit(data, lines);
+      toast.success("Added to your portfolio.", { description: "Your new holdings are on the Current page." });
+      setReviewing(false);
       setBasket([]);
       setMatches([]);
       setStatus("standby");
       router.push("/home");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not save discovery.");
+    } catch (error) {
+      toast.error(userMessage(error, "Could not save your basket. Please try again."));
     } finally {
       setConfirming(false);
     }
   }
 
-  const used = useMemo(() => basket.reduce((sum, item) => sum + item.amount, 0), [basket]);
+  function addToBasket(match: Match, amount: number) {
+    setBasket((previous) => {
+      const owned = previous.find((item) => item.id === match.id);
+      if (owned) return previous.map((item) => (item === owned ? { ...item, amount: item.amount + amount } : item));
+      return [...previous, { id: match.id, name: match.name, logo: match.logo, amount }];
+    });
+    setAdding(null);
+  }
+
+  const used = basket.reduce((sum, item) => sum + item.amount, 0);
   const remaining = Math.max(0, budget - used);
+
+  if (!data || !userId) {
+    return (
+      <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
+        <p style={{ color: failed ? colors.coral : colors.textMuted }}>
+          {failed ? "We could not load your portfolio. Please refresh the page." : "Loading..."}
+        </p>
+      </main>
+    );
+  }
+
+  const firstName = data.profile.name.split(/\s+/)[0] || "there";
+  const equityShare = Math.round(mapDashboardToPortfolio(data).allocation.by_asset_class.equity ?? 0);
 
   return (
     <main className="min-h-screen md:ml-60">
       <div
-        className="sticky top-0 z-30 flex items-center justify-between border-b px-4 py-3 sm:px-6 md:px-8"
+        className="sticky top-[61px] z-30 flex items-center justify-between border-b px-4 py-3 sm:px-6 md:top-0 md:px-8"
         style={{
           backgroundColor: status === "standby" ? colors.surfaceElevated : colors.accent,
           borderColor: colors.border,
@@ -275,15 +294,15 @@ export default function KuberPage() {
         <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold" style={{ color: status === "standby" ? colors.text : colors.onAccent }}>
-              {status === "standby" ? "Standby" : "Running"}
+              {status === "standby" ? "Ready" : "Your search"}
             </span>
             {status === "standby" ? (
               <span className="truncate text-sm" style={{ color: colors.textMuted }}>
-                · Rankings from @investiq/engine
+                · Choose your filters to start
               </span>
             ) : (
               <span className="truncate text-sm" style={{ color: `${colors.onAccent}e6` }}>
-                · {basket.length} line{basket.length === 1 ? "" : "s"} · ${used} / ${budget} · ${remaining} left
+                · {basket.length} holding{basket.length === 1 ? "" : "s"} in basket · {formatUsd(used)} of {formatUsd(budget)} used · {formatUsd(remaining)} left
               </span>
             )}
           </div>
@@ -293,7 +312,6 @@ export default function KuberPage() {
           <button
             type="button"
             onClick={() => setShowFilters(true)}
-            disabled={!user?.id}
             className="flex items-center gap-2"
             style={status === "standby" ? investiqButtonStyle("secondary", { size: "sm" }) : investiqOnAccentToolbarStyle()}
           >
@@ -303,7 +321,7 @@ export default function KuberPage() {
           <button
             type="button"
             onClick={() => void startDiscovery()}
-            disabled={!user?.id || matchesLoading}
+            disabled={matchesLoading}
             className="flex items-center gap-2 disabled:opacity-50"
             style={status === "standby" ? investiqButtonStyle("primary", { size: "sm" }) : investiqOnAccentSolidCtaStyle()}
           >
@@ -313,36 +331,29 @@ export default function KuberPage() {
         </div>
       </div>
 
-      {!user?.id ? (
-        <p className="mx-4 mt-6 text-sm sm:mx-6 md:mx-8" style={{ color: colors.coral }}>
-          Sign in — discovery reads your allocations and persists new holdings to Supabase after confirm.
-        </p>
-      ) : (
-        <p className="mx-4 mt-4 text-xs sm:mx-6 md:mx-8" style={{ color: colors.textMuted }}>
-          Matches = deterministic <code>generateMatches</code> inside <code>@investiq/engine</code>. Kubers <em>dialogue</em> still runs on Groq
-          elsewhere; this surface only consumes engine JSON plus your filters.
-        </p>
-      )}
+      <p className="mx-4 mt-4 text-xs sm:mx-6 md:mx-8" style={{ color: colors.textMuted }}>
+        The investments on this page are made up for the demo. They are ranked by fixed rules, not by AI.
+      </p>
 
       <div className="flex flex-col gap-8 px-4 py-8 sm:px-6 md:px-8 lg:flex-row">
         <section className="w-full lg:w-[40%]">
           {basket.length === 0 ? (
             <div className="p-8" style={investiqCardStyle()}>
               <h2 className="mb-4 text-2xl" style={{ color: colors.text, fontFamily: typography.serif }}>
-                Hi {profileName}. Let&apos;s find new investments.
+                Hi {firstName}. Let&apos;s find new investments.
               </h2>
               <p className="mb-6 text-sm" style={{ color: colors.textMuted }}>
-                You are currently around {equityShare}% in equities. Open filters (industries, sizes, geography, sleeve), set budget,
-                Start — then add mock-universe picks; Review & Confirm writes rows to Postgres.
+                About {equityShare}% of your portfolio is in stocks today. Tell Kuber how much you want to invest and what you
+                like, then add the matches you want to a basket. Nothing is saved until you confirm.
               </p>
-              <button type="button" onClick={() => setShowFilters(true)} disabled={!user?.id} className="w-full disabled:opacity-50" style={investiqButtonStyle("primary", { fullWidth: true })}>
-                Open Filters
+              <button type="button" onClick={() => setShowFilters(true)} className="w-full" style={investiqButtonStyle("primary", { fullWidth: true })}>
+                Open filters
               </button>
             </div>
           ) : (
-            <div className="sticky top-24 p-6" style={investiqCardStyle()}>
+            <div className="p-6 lg:sticky lg:top-24" style={investiqCardStyle()}>
               <h3 className="mb-4 text-lg" style={{ color: colors.text }}>
-                Pending basket (not invested until confirm)
+                Holdings in your basket
               </h3>
               <div className="mb-6 space-y-3">
                 {basket.map((item) => (
@@ -361,21 +372,31 @@ export default function KuberPage() {
                       <div className="truncate text-sm" style={{ color: colors.text }}>
                         {item.name}
                       </div>
-                      <div className="text-xs font-mono" style={{ color: colors.textMuted }}>
-                        {item.id} · ${item.amount}
+                      <div className="text-xs" style={{ color: colors.textMuted }}>
+                        {formatUsd(item.amount)}
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.name}`}
+                      className="rounded-full p-2"
+                      onClick={() => setBasket(basket.filter((other) => other.id !== item.id))}
+                    >
+                      <X className="h-4 w-4" style={{ color: colors.textMuted }} />
+                    </button>
                   </div>
                 ))}
               </div>
+              <p className="mb-4 text-sm" style={{ color: colors.textMuted }}>
+                {formatUsd(used)} of your {formatUsd(budget)} budget
+              </p>
               <button
                 type="button"
-                className="w-full disabled:opacity-60"
+                className="w-full"
                 style={investiqButtonStyle("primary", { fullWidth: true })}
-                disabled={confirming || !user?.id}
-                onClick={() => void confirmDiscovery()}
+                onClick={() => setReviewing(true)}
               >
-                {confirming ? "Saving…" : "Review & Confirm"}
+                Review &amp; Confirm
               </button>
             </div>
           )}
@@ -387,19 +408,19 @@ export default function KuberPage() {
           </h3>
           {status === "standby" ? (
             <div className="py-20 text-center" style={{ color: colors.textMuted }}>
-              Set filters and Start — payloads now include industries, sleeves, geography, keywords, risk.
+              Your matches will appear here.
             </div>
           ) : matchesLoading ? (
             <div className="py-20 text-center" style={{ color: colors.textMuted }}>
-              Ranking mock universe candidates…
+              Finding matches…
             </div>
-          ) : matchesError ? (
+          ) : matchesFailed ? (
             <div className="py-20 text-center" style={{ color: colors.coral }}>
-              {matchesError}
+              We could not get your matches. Please try again.
             </div>
           ) : matches.length === 0 ? (
             <div className="py-20 text-center" style={{ color: colors.textMuted }}>
-              No matches for current filters — loosen industries or sizing.
+              Nothing matches these filters. Try fewer of them.
             </div>
           ) : (
             <div className="space-y-6">
@@ -421,21 +442,22 @@ export default function KuberPage() {
                         <h4 className="mb-1 text-xl" style={{ color: colors.text, fontFamily: typography.serif }}>
                           {match.name}
                         </h4>
-                        <div className="text-sm font-mono" style={{ color: colors.textMuted }}>
-                          {match.id} · {match.industry} · {match.size} · {match.location}
+                        <div className="text-sm" style={{ color: colors.textMuted }}>
+                          {match.industry} · {match.size} · {match.location}
                         </div>
                         <div className="mt-2 text-xs" style={{ color: colors.accent }}>
-                          Tap for research desk →
+                          See details →
                         </div>
                       </div>
                     </div>
-                    <div className="shrink-0 rounded-full px-3 py-1 text-sm" style={{ color: colors.green, backgroundColor: `${colors.green}22` }}>
-                      {match.score}%
+                    <div className="shrink-0 rounded-full px-3 py-1 text-sm" style={{ color: fitScoreColor(match.score), backgroundColor: `${fitScoreColor(match.score)}22` }}>
+                      {match.score}% match
                     </div>
                   </Link>
 
                   <button
                     type="button"
+                    aria-expanded={expanded === match.id}
                     onClick={() => setExpanded(expanded === match.id ? null : match.id)}
                     className="mb-3 flex items-center gap-1 text-sm"
                     style={{ color: colors.accent }}
@@ -455,25 +477,14 @@ export default function KuberPage() {
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={remaining <= 0 || !user?.id}
-                      onClick={() => {
-                        if (remaining <= 0 || !user?.id) return;
-                        const amount = Math.min(100, remaining);
-                        setBasket((prev) => {
-                          const idx = prev.findIndex((p) => p.id === match.id);
-                          if (idx >= 0) {
-                            const copy = [...prev];
-                            copy[idx] = { ...copy[idx], amount: copy[idx].amount + amount };
-                            return copy;
-                          }
-                          return [...prev, { id: match.id, name: match.name, logo: match.logo, amount }];
-                        });
-                      }}
+                      disabled={maxAdd(budget, cap, lines, match.id) < 1}
+                      aria-label={`Add ${match.name}`}
+                      onClick={() => setAdding(match)}
                       className="flex items-center gap-1 disabled:opacity-50"
                       style={investiqButtonStyle("primary", { size: "sm" })}
                     >
                       <Plus className="h-4 w-4" />
-                      Add $100 slice
+                      {maxAdd(budget, cap, lines, match.id) < 1 ? "Limit reached" : "Add"}
                     </button>
                   </div>
                 </article>
@@ -483,42 +494,85 @@ export default function KuberPage() {
         </section>
       </div>
 
-      {showFilters ? (
-        <>
-          <div className="fixed inset-0 z-40 backdrop-blur-[2px]" style={{ backgroundColor: colors.overlay }} onClick={() => setShowFilters(false)} />
-          <aside
-            className="fixed top-0 right-0 bottom-0 z-50 w-[400px] overflow-y-auto"
-            style={{ backgroundColor: colors.cardBg, boxShadow: shadows.popover }}
-          >
-            <div className="sticky top-0 flex items-center justify-between p-6" style={{ borderBottom: `1px solid ${colors.border}` }}>
-              <h3 className="text-xl" style={{ color: colors.text }}>
-                Filters
-              </h3>
-              <button type="button" aria-label="Close filters" onClick={() => setShowFilters(false)}>
-                <X className="h-5 w-5" style={{ color: colors.textMuted }} />
-              </button>
-            </div>
+      {adding ? (
+        <AddDialog
+          data={data}
+          basket={lines}
+          symbol={adding.id}
+          name={adding.name}
+          max={maxAdd(budget, cap, lines, adding.id)}
+          remaining={remaining}
+          onAdd={(amount) => addToBasket(adding, amount)}
+          onClose={() => setAdding(null)}
+        />
+      ) : null}
 
-            <div className="space-y-8 p-6">
+      {reviewing && lines.length > 0 ? (
+        <ReviewDialog
+          data={data}
+          basket={lines}
+          saving={confirming}
+          onConfirm={() => void confirmDiscovery()}
+          onClose={() => setReviewing(false)}
+        />
+      ) : null}
+
+      {showFilters ? (
+        <Modal
+          side
+          title="Filters"
+          onClose={() => setShowFilters(false)}
+          footer={
+            <>
+              <button type="button" onClick={() => setShowFilters(false)} style={investiqButtonStyle("ghost", { size: "sm" })}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={filterError !== null}
+                className="disabled:opacity-50"
+                onClick={() => void startDiscovery()}
+                style={investiqButtonStyle("primary")}
+              >
+                Apply &amp; Start
+              </button>
+            </>
+          }
+        >
+            <div className="space-y-8">
               <div>
-                <label className="mb-2 block text-sm" style={{ color: colors.text }}>
-                  Money to invest (guides per-position sizing)
+                <label htmlFor="filter-budget" className="mb-2 block text-sm" style={{ color: colors.text }}>
+                  Money to invest ($)
                 </label>
                 <input
+                  id="filter-budget"
                   type="number"
-                  min={300}
+                  min={1}
                   max={200000}
-                  value={budget}
-                  onChange={(event) => setBudget(Number(event.target.value || 0))}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[var(--investiq-accent)]/35"
+                  value={Number.isFinite(budget) ? budget : ""}
+                  onChange={(event) => setBudgetInput(event.target.valueAsNumber)}
                   style={investiqFieldStyle()}
                 />
+                <label htmlFor="filter-cap" className="mt-4 mb-2 block text-sm" style={{ color: colors.text }}>
+                  Most to put in one holding ($)
+                </label>
+                <input
+                  id="filter-cap"
+                  type="number"
+                  min={1}
+                  value={Number.isFinite(cap) ? cap : ""}
+                  onChange={(event) => setCapInput(event.target.valueAsNumber)}
+                  style={investiqFieldStyle()}
+                />
+                <p className="mt-2 text-xs" style={{ color: filterError ? colors.coral : colors.textMuted }}>
+                  {filterError ?? "We suggest a quarter of your money, so you do not rely on one pick."}
+                </p>
               </div>
 
               <div>
-                <label className="mb-3 block text-sm" style={{ color: colors.text }}>
-                  Risk lens for rankings
-                </label>
+                <p className="mb-3 text-sm" style={{ color: colors.text }}>
+                  How much risk is okay?
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {(
                     [
@@ -536,6 +590,7 @@ export default function KuberPage() {
                         onClick={() =>
                           key === "profile" ? setRiskMode("profile") : setRiskMode(key as RiskLevel)
                         }
+                        aria-pressed={active}
                         style={investiqTabStyle(active)}
                       >
                         {label}
@@ -546,9 +601,9 @@ export default function KuberPage() {
               </div>
 
               <div>
-                <label className="mb-3 block text-sm" style={{ color: colors.text }}>
-                  Industries (empty = no industry filter — neutral score)
-                </label>
+                <p className="mb-3 text-sm" style={{ color: colors.text }}>
+                  Industries (leave empty for all)
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {INDUSTRY_OPTIONS.map(({ label, slug }) => {
                     const active = selectedIndustries.has(slug);
@@ -557,6 +612,7 @@ export default function KuberPage() {
                         key={slug}
                         type="button"
                         onClick={() => setSelectedIndustries(toggleSetMember(selectedIndustries, slug))}
+                        aria-pressed={active}
                         style={investiqFilterChipStyle(active)}
                       >
                         {label}
@@ -567,9 +623,9 @@ export default function KuberPage() {
               </div>
 
               <div>
-                <label className="mb-3 block text-sm" style={{ color: colors.text }}>
+                <p className="mb-3 text-sm" style={{ color: colors.text }}>
                   Company size
-                </label>
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {SIZE_OPTIONS.map(({ label, slug }) => {
                     const active = selectedSizes.has(slug);
@@ -578,6 +634,7 @@ export default function KuberPage() {
                         key={slug}
                         type="button"
                         onClick={() => setSelectedSizes(toggleSetMember(selectedSizes, slug))}
+                        aria-pressed={active}
                         style={investiqFilterChipStyle(active)}
                       >
                         {label}
@@ -588,14 +645,14 @@ export default function KuberPage() {
               </div>
 
               <div>
-                <label className="mb-3 block text-sm" style={{ color: colors.text }}>
-                  Geography
-                </label>
+                <p className="mb-3 text-sm" style={{ color: colors.text }}>
+                  Where
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {GEO_OPTIONS.map(({ label, slug }) => {
                     const active = selectedGeo.has(slug);
                     return (
-                      <button key={slug} type="button" onClick={() => setSelectedGeo(toggleSetMember(selectedGeo, slug))} style={investiqFilterChipStyle(active)}>
+                      <button key={slug} type="button" onClick={() => setSelectedGeo(toggleSetMember(selectedGeo, slug))} aria-pressed={active} style={investiqFilterChipStyle(active)}>
                         {label}
                       </button>
                     );
@@ -604,9 +661,9 @@ export default function KuberPage() {
               </div>
 
               <div>
-                <label className="mb-3 block text-sm" style={{ color: colors.text }}>
-                  Sleeves allowed
-                </label>
+                <p className="mb-3 text-sm" style={{ color: colors.text }}>
+                  Types of investment
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {ASSET_OPTIONS.map(({ label, slug }) => {
                     const active = selectedAssets.has(slug);
@@ -615,6 +672,7 @@ export default function KuberPage() {
                         key={slug}
                         type="button"
                         onClick={() => setSelectedAssets(toggleSetMember(selectedAssets, slug))}
+                        aria-pressed={active}
                         style={investiqFilterChipStyle(active)}
                       >
                         {label}
@@ -625,9 +683,9 @@ export default function KuberPage() {
               </div>
 
               <div>
-                <label className="mb-3 block text-sm" style={{ color: colors.text }}>
-                  Style keywords
-                </label>
+                <p className="mb-3 text-sm" style={{ color: colors.text }}>
+                  Themes
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {KEYWORD_OPTIONS.map(({ label, slug }) => {
                     const active = selectedKeywords.has(slug);
@@ -636,6 +694,7 @@ export default function KuberPage() {
                         key={slug}
                         type="button"
                         onClick={() => setSelectedKeywords(toggleSetMember(selectedKeywords, slug))}
+                        aria-pressed={active}
                         style={investiqFilterChipStyle(active)}
                       >
                         {label}
@@ -645,27 +704,7 @@ export default function KuberPage() {
                 </div>
               </div>
             </div>
-
-            <div
-              className="sticky bottom-0 flex items-center justify-between border-t p-6"
-              style={{ borderColor: colors.border, backgroundColor: colors.cardBg }}
-            >
-              <button type="button" onClick={() => setShowFilters(false)} style={investiqButtonStyle("ghost", { size: "sm" })}>
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowFilters(false);
-                  void startDiscovery();
-                }}
-                style={investiqButtonStyle("primary")}
-              >
-                Apply & Start
-              </button>
-            </div>
-          </aside>
-        </>
+        </Modal>
       ) : null}
     </main>
   );

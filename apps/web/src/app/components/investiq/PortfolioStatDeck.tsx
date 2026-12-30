@@ -3,6 +3,8 @@
 import { TrendingDown, TrendingUp, Minus } from "lucide-react";
 import { motion } from "framer-motion";
 import { colors, typography } from "@investiq/ui/tokens";
+import type { DayChange } from "../../../lib/dayChange";
+import { formatUsd } from "../../../lib/format";
 import { investiqCardStyle } from "../../../lib/investiqUi";
 import { AnimatedCounter } from "./AnimatedCounter";
 
@@ -45,33 +47,19 @@ const cardVariants = {
 
 interface PortfolioStatDeckProps {
   totalValueUsd: number;
-  dayChangeAbsUsd: number;
-  dayChangePercent: number;
-  dayChangeType: "positive" | "negative" | "neutral";
+  dayChange: DayChange;
   healthScore: number;
   healthVerdict: string;
 }
 
-function currency0(n: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(n);
-}
-
 export function PortfolioStatDeck({
   totalValueUsd,
-  dayChangeAbsUsd,
-  dayChangePercent,
-  dayChangeType,
+  dayChange,
   healthScore,
   healthVerdict,
 }: PortfolioStatDeckProps) {
-  const changeColor =
-    dayChangeType === "positive" ? colors.green : dayChangeType === "negative" ? colors.coral : colors.textMuted;
-  const prefix = dayChangeType === "positive" ? "+" : dayChangeType === "negative" ? "−" : "";
-  const ChangeIcon = dayChangeType === "positive" ? TrendingUp : dayChangeType === "negative" ? TrendingDown : Minus;
+  const changeColor = { muted: colors.textMuted, good: colors.green, bad: colors.coral }[dayChange.tone];
+  const ChangeIcon = { up: TrendingUp, down: TrendingDown, flat: Minus }[dayChange.direction];
   const gaugeColor = healthScore >= 80 ? colors.green : healthScore >= 60 ? colors.amber : colors.coral;
 
   return (
@@ -92,7 +80,7 @@ export function PortfolioStatDeck({
             Total Value
           </div>
           <div className="text-3xl" style={{ fontFamily: typography.serif, color: colors.text }}>
-            <AnimatedCounter value={totalValueUsd} format={(v) => currency0(v)} />
+            <AnimatedCounter value={totalValueUsd} format={(v) => formatUsd(v)} />
           </div>
           <motion.div className="mt-2 h-1 overflow-hidden rounded-full" style={{ backgroundColor: colors.surface }}>
             <motion.div
@@ -128,11 +116,10 @@ export function PortfolioStatDeck({
             </motion.div>
           </div>
           <div className="text-3xl" style={{ fontFamily: typography.serif, color: colors.text }}>
-            <span aria-hidden>{prefix}</span>
-            <AnimatedCounter value={dayChangeAbsUsd} format={(v) => currency0(v)} />
+            {dayChange.amount}
           </div>
           <div className="mt-1 text-sm" style={{ color: changeColor }}>
-            <AnimatedCounter value={Math.abs(dayChangePercent)} format={(v) => `${v.toFixed(2)}%`} />
+            {dayChange.percent}
           </div>
         </div>
       </motion.div>
@@ -150,11 +137,8 @@ export function PortfolioStatDeck({
               <div className="text-sm" style={{ color: colors.textMuted }}>
                 Health Score
               </div>
-              <div className="text-sm" style={{ color: colors.text }}>
-                Status
-              </div>
               <div className="text-xs" style={{ color: colors.textMuted }}>
-                Portfolio Alignment Score
+                Out of 100. How well your mix fits you.
               </div>
             </div>
             <HealthGauge score={healthScore} color={gaugeColor} />

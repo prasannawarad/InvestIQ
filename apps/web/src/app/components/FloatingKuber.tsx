@@ -163,6 +163,14 @@ export function FloatingKuber() {
     return () => window.removeEventListener("investiq:open-kuber", onOpen as EventListener);
   }, []);
 
+  /** `/home?ask=...` opens the panel with a question filled in. Used by the panic page, which has no widget. */
+  useEffect(() => {
+    const question = new URLSearchParams(window.location.search).get("ask");
+    if (!question) return;
+    router.replace(pathname);
+    window.dispatchEvent(new CustomEvent("investiq:open-kuber", { detail: { prompt: question.slice(0, 200) } }));
+  }, [pathname, router]);
+
   useEffect(() => {
     if (isOpen) return;
     stopSpeakPlayback();

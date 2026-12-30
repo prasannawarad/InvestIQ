@@ -20,7 +20,9 @@ import { KuberOrb } from "../components/investiq/KuberOrb";
 import { ScenarioLiveSlider } from "../components/investiq/ScenarioLiveSlider";
 import { describeRecommendation } from "@investiq/kuber";
 import { streamNarration } from "../../lib/kuberClient";
+import { formatUsd } from "../../lib/format";
 import { useKuberVoice } from "../../lib/useKuberVoice";
+import { userMessage } from "../../lib/userError";
 
 type Mode = "Drift" | "Scenario" | "Panic";
 
@@ -45,12 +47,8 @@ type RebalanceModel = {
   engineSummary: string;
 };
 
-function toCurrency(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(value);
+function monthsText(months: number): string {
+  return `${months} month${months === 1 ? "" : "s"}`;
 }
 
 function sourceFromMode(mode: Mode): RebalanceSource {
@@ -64,8 +62,8 @@ function allocationPieData(
   totalValue: number
 ): Slice[] {
   const items: Array<{ key: string; label: string; color: string }> = [
-    { key: "equity", label: "Equity", color: colors.accent },
-    { key: "debt", label: "Debt", color: colors.green },
+    { key: "equity", label: "Stocks", color: colors.accent },
+    { key: "debt", label: "Bonds", color: colors.green },
     { key: "gold", label: "Gold", color: colors.amber },
     { key: "cash", label: "Cash", color: colors.textMuted },
   ];
@@ -78,25 +76,14 @@ function allocationPieData(
 }
 
 const scenarioOptions: Array<{ key: ScenarioName; label: string }> = [
-  { key: "market-drop-20", label: "Market drop 20%" },
-  { key: "market-drop-30", label: "Market drop 30%" },
-  { key: "inflation-stays-high", label: "Inflation stays high" },
-  { key: "withdraw-20-percent", label: "Withdraw 20%" },
-  { key: "lose-job-need-emergency", label: "Job loss emergency" },
+  { key: "market-drop-20", label: "What if markets drop 20%?" },
+  { key: "market-drop-30", label: "What if markets drop 30%?" },
+  { key: "inflation-stays-high", label: "What if inflation stays high?" },
+  { key: "withdraw-20-percent", label: "What if I take out 20%?" },
+  { key: "lose-job-need-emergency", label: "What if I lose my job?" },
 ];
 
 const scenarioStepOrder = scenarioOptions.map((o) => o.key);
-
-function scenarioCushionPreviewUsd(total: number, scenario: ScenarioName): number {
-  const f: Partial<Record<ScenarioName, number>> = {
-    "market-drop-20": 0.041,
-    "market-drop-30": 0.056,
-    "inflation-stays-high": 0.048,
-    "withdraw-20-percent": 0.062,
-    "lose-job-need-emergency": 0.071,
-  };
-  return Math.round(total * (f[scenario] ?? 0.045));
-}
 
 function scenarioLabel(name: ScenarioName): string {
   return scenarioOptions.find((option) => option.key === name)?.label ?? name;
@@ -275,9 +262,9 @@ function RebalancePageContent() {
           setError(null);
           setCommitError(null);
         }
-      } catch (err) {
+      } catch {
         if (mounted) {
-          setError(err instanceof Error ? err.message : "Failed to load rebalance model");
+          setError("We could not work out a plan. Please refresh the page.");
           setModel(null);
         }
       }
@@ -337,7 +324,7 @@ function RebalancePageContent() {
       });
       setTimeout(() => router.push("/home"), 560);
     } catch (err) {
-      setCommitError(err instanceof Error ? err.message : "Failed to save portfolio");
+      setCommitError(userMessage(err, "Could not save your changes. Please try again."));
     } finally {
       setCommitting(false);
     }
@@ -347,7 +334,7 @@ function RebalancePageContent() {
     return (
       <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
         <p style={{ color: error ? colors.coral : colors.textMuted }}>
-          {error ?? "Loading rebalance data..."}
+          {error ?? "Working out your plan..."}
         </p>
       </main>
     );
@@ -360,7 +347,7 @@ function RebalancePageContent() {
           <h1 className="mb-6 text-4xl" style={{ color: colors.text, fontFamily: typography.serif }}>
             Rebalance
           </h1>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             {(["Drift", "Scenario", "Panic"] as const).map((item) => (
               <button
                 key={item}
@@ -369,10 +356,11 @@ function RebalancePageContent() {
                   setExpanded(null);
                   setMode(item);
                 }}
+                aria-pressed={mode === item}
                 style={investiqTabStyle(mode === item)}
               >
                 {item}
-                {item === "Scenario" ? <ChevronDown className="ml-1 inline h-4 w-4 align-middle" /> : null}
+                
               </button>
             ))}
           </div>
@@ -386,6 +374,7 @@ function RebalancePageContent() {
                     setExpanded(null);
                     setSelectedScenario(option.key);
                   }}
+                  aria-pressed={selectedScenario === option.key}
                   style={{
                     ...investiqFilterChipStyle(selectedScenario === option.key),
                     fontSize: "12px",
@@ -403,7 +392,7 @@ function RebalancePageContent() {
                 scenarios={scenarioOptions}
                 selected={selectedScenario}
                 portfolioTotalUsd={model.totalBefore}
-                previewMoveToCashUsd={scenarioCushionPreviewUsd(model.totalBefore, selectedScenario)}
+                projectedTotalUsd={model.scenarioName === selectedScenario ? model.scenarioProjectedTotal : undefined}
                 onSelect={(name) => {
                   setExpanded(null);
                   setSelectedScenario(name);
@@ -417,8 +406,8 @@ function RebalancePageContent() {
           className="mb-8 border p-6"
           style={{ borderRadius: radii.xl, borderColor: colors.borderSubtle, backgroundColor: colors.surface }}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-4">
+          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
+            <div className="flex min-w-0 items-start gap-4">
               <KuberOrb size="sm" className="-mt-2" />
               <p className="leading-relaxed" style={{ color: colors.text }}>
                 {narrationDisplay}
@@ -439,19 +428,19 @@ function RebalancePageContent() {
             >
               <span className="flex items-center gap-2">
                 <Volume2 className="h-4 w-4" />
-                {isSpeaking ? "Stop voice" : "Hear Kuber"}
+                {isSpeaking ? "Stop voice" : "Listen"}
               </span>
             </button>
             ) : null}
           </div>
           {mode === "Scenario" && model.scenarioProjectedTotal != null && model.scenarioName ? (
             <div className="mt-4 text-sm" style={{ color: colors.textMuted }}>
-              {`${scenarioLabel(model.scenarioName)} (no action): ${toCurrency(model.scenarioProjectedTotal)}. Recommendation below shows the rebalance plan after that stress.`}
+              {`${scenarioLabel(model.scenarioName)} If you did nothing, your portfolio would be worth about ${formatUsd(model.scenarioProjectedTotal)}. The plan below starts from today and gets you better prepared.`}
             </div>
           ) : null}
         </section>
 
-        <section className="p-8" style={investiqCardStyle()}>
+        <section className="p-5 sm:p-8" style={investiqCardStyle()}>
           <h2 className="mb-8 text-2xl" style={{ color: colors.text, fontFamily: typography.serif }}>
             Recommended changes
           </h2>
@@ -463,7 +452,7 @@ function RebalancePageContent() {
                   Before
                 </div>
                 <div className="text-3xl" style={{ fontFamily: typography.serif }}>
-                  {toCurrency(model.totalBefore)}
+                  {formatUsd(model.totalBefore)}
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={200}>
@@ -492,7 +481,7 @@ function RebalancePageContent() {
                   After
                 </div>
                 <div className="text-3xl" style={{ fontFamily: typography.serif }}>
-                  {toCurrency(model.totalAfter)}
+                  {formatUsd(model.totalAfter)}
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={200}>
@@ -525,11 +514,12 @@ function RebalancePageContent() {
               >
                 <button
                   type="button"
+                  aria-expanded={expanded === idx}
                   onClick={() => setExpanded(expanded === idx ? null : idx)}
                   className="flex w-full items-center justify-between text-left"
                 >
                   <span style={{ color: colors.text }}>
-                    {`Trade ${idx + 1}: ${trade.action === "buy" ? "Buy" : "Sell"} ${toCurrency(trade.amount_usd)} of ${trade.name}`}
+                    {`Trade ${idx + 1}: ${trade.action === "buy" ? "Buy" : "Sell"} ${formatUsd(trade.amount_usd)} of ${trade.name}`}
                   </span>
                   <ChevronDown
                     className={`h-5 w-5 transition-transform ${expanded === idx ? "rotate-180" : ""}`}
@@ -559,11 +549,11 @@ function RebalancePageContent() {
             <div className="mb-6 space-y-2 text-sm">
               <div className="flex justify-between">
                 <span style={{ color: colors.textMuted }}>Tax cost</span>
-                <span style={{ color: colors.text }}>{toCurrency(model.taxCost)}</span>
+                <span style={{ color: colors.text }}>{formatUsd(model.taxCost)}</span>
               </div>
               <div className="flex justify-between">
                 <span style={{ color: colors.textMuted }}>Trade fees</span>
-                <span style={{ color: colors.text }}>{toCurrency(model.fees)}</span>
+                <span style={{ color: colors.text }}>{formatUsd(model.fees)}</span>
               </div>
             </div>
             <div className="space-y-2 text-sm">
@@ -583,8 +573,8 @@ function RebalancePageContent() {
                     {impact.delta_months === 0
                       ? "unchanged"
                       : impact.delta_months < 0
-                        ? `improves by ${Math.abs(impact.delta_months)} month`
-                        : `delays by ${impact.delta_months} month`}
+                        ? `about ${monthsText(-impact.delta_months)} sooner`
+                        : `about ${monthsText(impact.delta_months)} later`}
                   </span>
                 </div>
               ))}
@@ -610,7 +600,7 @@ function RebalancePageContent() {
               type="button"
               className="shrink-0 px-3 py-2 text-sm hover:underline"
               style={{ color: colors.textMuted }}
-              onClick={() => router.back()}
+              onClick={() => router.push("/home")}
             >
               Cancel
             </button>
@@ -626,7 +616,7 @@ export default function RebalancePage() {
     <Suspense
       fallback={
         <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
-          <p style={{ color: colors.textMuted }}>Loading rebalance…</p>
+          <p style={{ color: colors.textMuted }}>Working out your plan…</p>
         </main>
       }
     >

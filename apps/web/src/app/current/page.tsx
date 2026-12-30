@@ -1,115 +1,32 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { colors, typography } from "@investiq/ui/tokens";
-import { investiqTabStyle } from "../../lib/investiqUi";
+import { useState } from "react";
+import type { Holding } from "@investiq/data";
 import { computeFitScore } from "@investiq/engine";
-import { HoldingCard } from "../components/HoldingCard";
-import { useAuth } from "../components/auth/AuthProvider";
-import { supabase } from "../../lib/supabase";
-import { getDashboardData } from "../../lib/supabaseData";
+import { colors, typography } from "@investiq/ui/tokens";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../lib/engineAdapter";
+import { investiqTabStyle } from "../../lib/investiqUi";
+import { useDashboard } from "../../lib/useDashboard";
+import { HoldingCard } from "../components/HoldingCard";
 
-type Filter = "All" | "Stocks" | "Funds" | "Bonds" | "Gold";
+const filters = ["All", "Stocks", "Funds", "Bonds", "Gold"] as const;
+type Filter = (typeof filters)[number];
 
-const filters: Filter[] = ["All", "Stocks", "Funds", "Bonds", "Gold"];
-
-function toCurrency(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
-
-function toTypeLabel(subcategory: string): string {
-  const map: Record<string, string> = {
-    large_cap: "Big established company",
-    index_fund: "Broad market fund",
-    large_cap_active: "Large cap mutual fund",
-    corporate_bond: "Corporate bond fund",
-    gold_etf: "Gold ETF",
-    bond_etf: "Bond ETF",
-    money_market: "Cash equivalent",
-  };
-  return map[subcategory] ?? "Diversified holding";
-}
-
-function toFilterBucket(assetClass: string, name: string): Filter {
-  if (assetClass === "debt") return "Bonds";
-  if (assetClass === "gold") return "Gold";
-  if (name.toLowerCase().includes("fund") || name.toLowerCase().includes("etf")) return "Funds";
+/** Money market funds are cash, but people look for them under Funds. */
+function bucketOf(holding: Holding): Filter {
+  if (holding.asset_class === "debt") return "Bonds";
+  if (holding.asset_class === "gold") return "Gold";
+  if (holding.asset_class === "cash" || /\b(fund|etf)\b/i.test(holding.name)) return "Funds";
   return "Stocks";
 }
 
 export default function CurrentPage() {
-  const { user } = useAuth();
+  const { data, failed } = useDashboard();
   const [filter, setFilter] = useState<Filter>("All");
-  const [rows, setRows] = useState<
-    {
-      id: string;
-      name: string;
-      type: string;
-      value: string;
-      fitScore: number;
-      logo: string;
-      percentage: string;
-      bucket: Filter;
-    }[]
-  >([]);
-  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-
-    async function init() {
-      if (!user?.id) return;
-
-      try {
-        const data = await getDashboardData(supabase, user.id);
-        const portfolio = mapDashboardToPortfolio(data);
-        const userProfile = mapDashboardToUserProfile(data);
-        const fitBySymbol = new Map(
-          portfolio.holdings.map((holding) => [holding.symbol, computeFitScore(holding, userProfile)])
-        );
-
-        const mapped = data.holdings.map((holding) => ({
-          id: holding.symbol,
-          name: holding.name,
-          type: toTypeLabel(holding.subcategory),
-          value: toCurrency(holding.current_value),
-          fitScore: fitBySymbol.get(holding.symbol) ?? 70,
-          logo: holding.name
-            .split(" ")
-            .slice(0, 2)
-            .map((word) => word[0])
-            .join("")
-            .toUpperCase(),
-          percentage: `${Math.round(holding.weight_in_portfolio)}%`,
-          bucket: toFilterBucket(holding.asset_class, holding.name),
-        }));
-
-        if (mounted) {
-          setRows(mapped);
-          setError(null);
-        }
-      } catch (err) {
-        if (mounted) {
-          setError(err instanceof Error ? err.message : "Failed to load holdings");
-        }
-      }
-    }
-
-    void init();
-    return () => {
-      mounted = false;
-    };
-  }, [user?.id]);
-
-  const filtered = useMemo(() => {
-    if (filter === "All") return rows;
-    return rows.filter((row) => row.bucket === filter);
-  }, [filter, rows]);
+  const profile = data ? mapDashboardToUserProfile(data) : null;
+  const holdings = data ? mapDashboardToPortfolio(data).holdings : [];
+  const shown = holdings.filter((holding) => filter === "All" || bucketOf(holding) === filter);
 
   return (
     <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
@@ -117,25 +34,35 @@ export default function CurrentPage() {
         Your holdings
       </h1>
 
-      {error ? (
-        <div className="mb-6 text-sm" style={{ color: colors.coral }}>
-          {error}
-        </div>
-      ) : null}
-
       <div className="mb-8 flex flex-wrap gap-3">
         {filters.map((item) => (
-          <button key={item} type="button" onClick={() => setFilter(item)} style={investiqTabStyle(filter === item)}>
+          <button
+            key={item}
+            type="button"
+            aria-pressed={filter === item}
+            onClick={() => setFilter(item)}
+            style={investiqTabStyle(filter === item)}
+          >
             {item}
           </button>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {filtered.map((holding) => (
-          <HoldingCard key={holding.id} {...holding} />
-        ))}
-      </div>
+      {!profile || shown.length === 0 ? (
+        <p className="text-sm" style={{ color: failed ? colors.coral : colors.textMuted }}>
+          {failed
+            ? "We could not load your holdings. Please refresh the page."
+            : profile
+              ? "You do not own any of these yet."
+              : "Loading your holdings..."}
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {shown.map((holding) => (
+            <HoldingCard key={holding.symbol} holding={holding} fitScore={computeFitScore(holding, profile)} />
+          ))}
+        </div>
+      )}
     </main>
   );
 }

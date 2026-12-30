@@ -48,11 +48,11 @@ export default function LoginPage() {
           style={{ backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }}
         >
           <div className="mb-1" style={{ fontWeight: 600 }}>
-            {isLocalDemoMode ? "Demo account (local fallback mode)" : "Demo account (seeded in Supabase)"}
+            Demo account
           </div>
           {isLocalDemoMode ? (
             <div className="mb-2" style={{ color: colors.textMuted }}>
-              This local run is using the bundled demo portfolio because real Supabase credentials are not configured.
+              This is a demo with an example portfolio. Your changes stay in this browser.
             </div>
           ) : null}
           <div>Email: {DEMO_USER.email}</div>
@@ -85,6 +85,8 @@ export default function LoginPage() {
             type="email"
             required
             value={email}
+            aria-label="Email"
+            autoComplete="email"
             onChange={(event) => setEmail(event.target.value)}
             placeholder="Email"
             className="outline-none focus-visible:ring-2 focus-visible:ring-[var(--investiq-accent)]/35"
@@ -95,6 +97,8 @@ export default function LoginPage() {
             required
             minLength={6}
             value={password}
+            aria-label="Password"
+            autoComplete={mode === "signin" ? "current-password" : "new-password"}
             onChange={(event) => setPassword(event.target.value)}
             placeholder="Password"
             className="outline-none focus-visible:ring-2 focus-visible:ring-[var(--investiq-accent)]/35"
@@ -102,7 +106,7 @@ export default function LoginPage() {
           />
 
           {error ? (
-            <div className="text-xs" style={{ color: colors.coral }}>
+            <div role="alert" className="text-xs" style={{ color: colors.coral }}>
               {error}
             </div>
           ) : null}

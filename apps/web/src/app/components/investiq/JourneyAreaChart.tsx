@@ -28,7 +28,7 @@ export function JourneyAreaChart({ data }: JourneyAreaChartProps) {
           </defs>
           <CartesianGrid strokeDasharray="3 6" stroke={colors.border} vertical={false} />
           <XAxis dataKey="month" stroke={colors.textMuted} tick={{ fill: colors.textMuted, fontSize: 11 }} axisLine={{ stroke: colors.border }} tickLine={false} />
-          <YAxis stroke={colors.textMuted} tick={{ fill: colors.textMuted, fontSize: 11 }} axisLine={{ stroke: colors.border }} tickLine={false} tickFormatter={(v) => `$${Math.round(Number(v) / 1000)}k`} width={42} />
+          <YAxis stroke={colors.textMuted} tick={{ fill: colors.textMuted, fontSize: 11 }} axisLine={{ stroke: colors.border }} tickLine={false} tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(1)}k`} width={46} />
           <Tooltip
             cursor={{ stroke: `${colors.accent}55`, strokeWidth: 1 }}
             contentStyle={{

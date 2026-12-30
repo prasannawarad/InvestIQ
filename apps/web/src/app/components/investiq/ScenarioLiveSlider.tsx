@@ -4,13 +4,15 @@ import { useMemo } from "react";
 import { motion } from "framer-motion";
 import type { ScenarioName } from "@investiq/engine";
 import { colors, typography } from "@investiq/ui/tokens";
+import { formatUsd } from "../../../lib/format";
 
 interface ScenarioLiveSliderProps {
   scenarioOrder: ScenarioName[];
   scenarios: Array<{ key: ScenarioName; label: string }>;
   selected: ScenarioName;
   portfolioTotalUsd: number;
-  previewMoveToCashUsd: number;
+  /** What the engine expects the portfolio to be worth in this scenario. Missing while it is being worked out. */
+  projectedTotalUsd: number | undefined;
   onSelect: (name: ScenarioName) => void;
 }
 
@@ -19,7 +21,7 @@ export function ScenarioLiveSlider({
   scenarios,
   selected,
   portfolioTotalUsd,
-  previewMoveToCashUsd,
+  projectedTotalUsd,
   onSelect,
 }: ScenarioLiveSliderProps) {
   let ix = scenarioOrder.indexOf(selected);
@@ -46,23 +48,17 @@ export function ScenarioLiveSlider({
           </div>
         </div>
         <motion.div
-          key={`${selected}-${previewMoveToCashUsd}`}
+          key={`${selected}-${projectedTotalUsd}`}
           initial={{ opacity: 0.45, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28 }}
           className="max-w-[14rem] text-right"
         >
           <div className="text-[11px] uppercase tracking-wide" style={{ color: colors.textMuted }}>
-            Live cushion preview
+            If you did nothing
           </div>
           <div className="text-sm font-medium tabular-nums" style={{ color: colors.accent }}>
-            {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(
-              previewMoveToCashUsd,
-            )}
-            <span className="font-normal" style={{ color: colors.textMuted }}>
-              {" "}
-              illustrative shift
-            </span>
+            {projectedTotalUsd === undefined ? "…" : formatUsd(projectedTotalUsd)}
           </div>
         </motion.div>
       </div>
@@ -75,7 +71,7 @@ export function ScenarioLiveSlider({
         value={Math.min(ix, max)}
         className="investiq-range mb-4 w-full"
         aria-valuetext={labelSet.get(selected)}
-        aria-label="Choose scenario severity"
+        aria-label="Choose a scenario"
         onChange={(e) => {
           const i = Number(e.target.value);
           const key = scenarioOrder[i];
@@ -84,15 +80,11 @@ export function ScenarioLiveSlider({
       />
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <PreviewStat label="Portfolio value (ref.)" formatted={usd(portfolioTotalUsd)} />
-        <PreviewStat label="Scenario step" formatted={`${ix + 1} / ${scenarioOrder.length}`} />
+        <PreviewStat label="Your portfolio today" formatted={formatUsd(portfolioTotalUsd)} />
+        <PreviewStat label="Change" formatted={projectedTotalUsd === undefined ? "…" : formatUsd(projectedTotalUsd - portfolioTotalUsd)} />
       </div>
     </div>
   );
-}
-
-function usd(n: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 }
 
 function PreviewStat({ label, formatted }: { label: string; formatted: string }) {
