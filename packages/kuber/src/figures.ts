@@ -156,7 +156,7 @@ function wrongClaim(figure: Figure, clean: string, allowed: AllowedFigures): boo
   const after = clean.slice(figure.end);
 
   if (figure.kind === "months") {
-    const direction = after.match(/^\s*(later|longer|sooner|earlier)/)?.[1];
+    const direction = after.match(/^\s*(later|longer|sooner|earlier|closer|nearer|faster|quicker)/)?.[1];
     if (!direction) return false;
     const sign = /later|longer/.test(direction) ? 1 : -1;
     const last = allowed.goals
@@ -190,6 +190,14 @@ function wrongClaim(figure: Figure, clean: string, allowed: AllowedFigures): boo
   return ![...pool.map((t) => t.amount), pool.reduce((sum, t) => sum + t.amount, 0)].some((amount) => near(figure, amount));
 }
 
+/** "Closer" is also used for the target mix, so words like it only count when the sentence is about a goal. */
+function saysSooner(clean: string, { goals }: AllowedFigures): boolean {
+  if (/\b(?:sooner|earlier)\b/.test(clean)) return true;
+  const aboutGoals = /\b(?:goals?|retire\w*|months?|years?)\b/.test(clean) || goals.some((goal) => mentions(clean, goal.names));
+  const rest = clean.replace(/\b(?:closer|nearer) to (?:your |the |its )?(?:[\w-]+ )?(?:target|plan|mix|balance)\b/g, "");
+  return aboutGoals && /\b(?:closer|nearer|faster|quicker|(?:mov\w+|bring\w*|brought|pull\w*) (?:\w+ ){0,4}forward|speed\w* up|shorten\w*)\b/.test(rest);
+}
+
 /** Everything in `text` that nothing in `allowed` backs up. Empty means no problem was found. */
 export function unsupportedFigures(text: string, allowed: AllowedFigures): string[] {
   const clean = tidy(text);
@@ -208,7 +216,7 @@ export function unsupportedFigures(text: string, allowed: AllowedFigures): strin
     if (!joined || !/\bfrom (?:about |around |roughly )?$/.test(clean.slice(0, a.start))) continue;
     if (wrongShift(a, b, clean.slice(0, a.start), a.kind === "percent" ? allowed.percentShifts : allowed.usdShifts)) problems.push(`${say(a)} to ${say(b)}`);
   }
-  if (allowed.goals.length > 0 && /\b(?:sooner|earlier)\b/.test(clean) && !allowed.goals.some((goal) => goal.delta < 0)) problems.push("sooner");
+  if (allowed.goals.length > 0 && !allowed.goals.some((goal) => goal.delta < 0) && saysSooner(clean, allowed)) problems.push("sooner");
   return problems;
 }
 
