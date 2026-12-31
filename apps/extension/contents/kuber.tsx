@@ -102,6 +102,9 @@ function InvestiqBubbleApp({
     sx: number;
     sy: number;
   } | null>(null);
+  const dragStartRef = useRef({ x: 0, y: 0 });
+  /** True once the pointer has moved far enough to be a drag, so the click that ends it is ignored. */
+  const draggedRef = useRef(false);
   const speakTeardownRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -339,6 +342,10 @@ function InvestiqBubbleApp({
         text: trimmedQuestion,
       };
 
+      // Read the page now: it may have changed since the last watcher update.
+      const page = collectPageContext();
+      setPageContext(page);
+
       const nextThread = [...messagesRef.current, userMessage];
       messagesRef.current = nextThread;
       setMessages(nextThread);
@@ -358,10 +365,10 @@ function InvestiqBubbleApp({
             mode: "extension",
             messages: toApiTurns(nextThread),
             context: {
-              title: pageContext.title,
-              url: pageContext.url,
-              excerpt: pageContext.excerpt,
-              classified: { badgeLabel: pageContext.classified.badgeLabel },
+              title: page.title,
+              url: page.url,
+              excerpt: page.excerpt,
+              classified: { badgeLabel: page.classified.badgeLabel },
             },
           }),
         });
@@ -398,12 +405,14 @@ function InvestiqBubbleApp({
         setIsSending(false);
       }
     },
-    [pageContext]
+    []
   );
 
   function onBubblePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
     if (expandedRef.current || event.button !== 0) return;
 
+    draggedRef.current = false;
+    dragStartRef.current = { x: event.clientX, y: event.clientY };
     dragRef.current = {
       pointerId: event.pointerId,
       sx: event.clientX,
@@ -418,6 +427,8 @@ function InvestiqBubbleApp({
   function onPointerMoveGlob(event: PointerEvent) {
     const state = dragRef.current;
     if (!state || event.pointerId !== state.pointerId) return;
+    const fromStart = Math.hypot(event.clientX - dragStartRef.current.x, event.clientY - dragStartRef.current.y);
+    if (fromStart > 4) draggedRef.current = true;
     const dx = state.sx - event.clientX;
     /** `bottom` is distance from viewport bottom — match pointer motion like `dx`/`right`. */
     const dy = state.sy - event.clientY;
@@ -473,7 +484,10 @@ function InvestiqBubbleApp({
           showUnreadDot={unreadDot}
           bottomPx={bubbleBottom + bumpBottomV}
           rightPx={bubbleRight}
-          onClick={() => setExpanded(true)}
+          onClick={() => {
+            if (!draggedRef.current) setExpanded(true);
+            draggedRef.current = false;
+          }}
           onPointerDownDrag={onBubblePointerDown}
         />
       ) : null}
@@ -534,7 +548,8 @@ function mountBubbleHost() {
     "position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;";
   document.documentElement.appendChild(host);
 
-  const shadow = host.attachShadow({ mode: "open" });
+  // Closed, so scripts on the page cannot read the chat through `host.shadowRoot`.
+  const shadow = host.attachShadow({ mode: "closed" });
   const mountTarget = document.createElement("div");
   shadow.appendChild(mountTarget);
 

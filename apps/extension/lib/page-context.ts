@@ -39,7 +39,7 @@ export function collectPageContext(): PageContext {
   const url = window.location.href;
   const excerpt = excerptFromDom();
   const fingerprint = fingerprintContext(title, url, excerpt);
-  const classified = classifyPage(title, url, excerpt);
+  const classified = classifyPage(title, excerpt);
   const base = { title, url, excerpt, fingerprint };
   const exists = recentContexts.some((x) => x.fingerprint === fingerprint);
   if (!exists) {
@@ -56,7 +56,9 @@ export function getRecentContextTrail(): Omit<PageContext, "classified">[] {
 type Unsubscribe = () => void;
 
 /**
- * Watch URL/content changes typical of SPAs: popstate, history patch, debounced MutationObserver.
+ * Watch for new content in single-page sites. It watches the whole document, because a site may replace
+ * its <main> or <body>. Content scripts cannot see the page's own `history.pushState` calls, so a change
+ * of content is the signal; `collectPageContext()` is also called again when a question is sent.
  */
 export function subscribePageContext(onRefresh: (ctx: PageContext) => void): Unsubscribe {
   let lastPrinted = "";
@@ -76,26 +78,10 @@ export function subscribePageContext(onRefresh: (ctx: PageContext) => void): Uns
     }
   }
 
-  const savedPush = history.pushState.bind(history);
-  const savedReplace = history.replaceState.bind(history);
-
-  history.pushState = (...args: Parameters<History["pushState"]>) => {
-    savedPush(...args);
-    schedule();
-  };
-
-  history.replaceState = (...args: Parameters<History["replaceState"]>) => {
-    savedReplace(...args);
-    schedule();
-  };
-
   window.addEventListener("popstate", schedule);
 
-  const rootEl =
-    document.querySelector("main") || document.querySelector("article") || document.body || document.documentElement;
-
   const mo = new MutationObserver(() => schedule());
-  mo.observe(rootEl, {
+  mo.observe(document.documentElement, {
     subtree: true,
     childList: true,
     characterData: true,
@@ -107,8 +93,6 @@ export function subscribePageContext(onRefresh: (ctx: PageContext) => void): Uns
   return () => {
     if (t) clearTimeout(t);
     window.removeEventListener("popstate", schedule);
-    history.pushState = savedPush;
-    history.replaceState = savedReplace;
     mo.disconnect();
   };
 }

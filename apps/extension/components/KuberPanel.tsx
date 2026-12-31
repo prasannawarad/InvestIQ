@@ -89,7 +89,7 @@ export function KuberPanel({
     await onAsk(trimmedQuestion);
   }
 
-  const badgeIsDemoStyle = context.classified.isDemoHeuristic;
+  const badgeIsDemoStyle = context.classified.ratesHeld;
 
   return (
     <aside style={{ ...styles.panel, pointerEvents: "auto" }} aria-label="InvestIQ Kuber chat">
@@ -180,7 +180,7 @@ export function KuberPanel({
         </section>
 
         <div style={styles.actions}>
-          {context.classified.isDemoHeuristic ? (
+          {context.classified.ratesHeld ? (
             <button
               type="button"
               style={styles.primaryButton}
@@ -193,7 +193,7 @@ export function KuberPanel({
           <button
             type="button"
             style={
-              context.classified.isDemoHeuristic ? styles.secondaryButton : { ...styles.secondaryButton, flex: 1 }
+              context.classified.ratesHeld ? styles.secondaryButton : { ...styles.secondaryButton, flex: 1 }
             }
             onClick={onCollapse}
           >

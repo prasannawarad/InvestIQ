@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "plasmo dev",
     "build": "plasmo build",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@investiq/data": "workspace:*",
@@ -20,15 +21,16 @@
     "@types/chrome": "^0.0.287",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "vitest": "^3.2.4"
   },
-    "manifest": {
+  "manifest": {
     "name": "InvestIQ",
     "description": "Kuber follows you across the web to answer money questions in context.",
-    "permissions": ["activeTab", "storage", "tabs"],
+    "permissions": [
+      "storage"
+    ],
     "host_permissions": [
-      "http://localhost:3000/*",
-      "http://127.0.0.1:3000/*",
       "<all_urls>"
     ]
   }
