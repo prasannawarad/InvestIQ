@@ -72,9 +72,20 @@ function sellFrom(portfolio: Portfolio, assetClass: AssetClass, amount: number, 
   return trades;
 }
 
-/** Adds to the largest holding in the class, or starts a new one if there is none. */
-function buyInto(portfolio: Portfolio, assetClass: AssetClass, amount: number, source: RebalanceSource): Trade {
-  const { symbol, name } = largestFirst(portfolio, assetClass)[0] ?? starterFor(assetClass);
+/** Stock purchases are spread over this many holdings, so one company never takes the whole amount. */
+const STOCKS_PER_PURCHASE = 4;
+const SMALLEST_SPREAD_CENTS = 5000;
+
+/** Funds: adds to the largest one. Stocks: splits evenly over the smallest ones. Starts a holding if there is none. */
+function buyInto(portfolio: Portfolio, assetClass: AssetClass, amount: number, source: RebalanceSource): Trade[] {
+  const holdings = largestFirst(portfolio, assetClass);
+  const count = Math.max(1, Math.min(STOCKS_PER_PURCHASE, holdings.length, Math.floor(amount / SMALLEST_SPREAD_CENTS)));
+  const picks =
+    holdings.length === 0
+      ? [starterFor(assetClass)]
+      : assetClass === "equity"
+        ? holdings.slice(-count).reverse()
+        : holdings.slice(0, 1);
   const plain = PLAIN_NAMES[assetClass];
   const reason =
     source === "drift"
@@ -82,7 +93,13 @@ function buyInto(portfolio: Portfolio, assetClass: AssetClass, amount: number, s
       : assetClass === "cash"
         ? "More cash means you can pay for things without selling in a hurry."
         : `More in ${plain} would help cushion you if ${source === "panic" ? "markets stay rough" : "this happened"}.`;
-  return { action: "buy", symbol, name, amount_usd: toUsd(amount), reason };
+  return split(amount, picks.map(() => 1)).map((part, i) => ({
+    action: "buy",
+    symbol: picks[i].symbol,
+    name: picks[i].name,
+    amount_usd: toUsd(part),
+    reason,
+  }));
 }
 
 /** Flat tax on the part of each sale that is gain. Losses are not used to lower the tax. */
@@ -127,7 +144,7 @@ export function planTrades(
     sellFrom(portfolio, over[i].assetClass, amount, source),
   );
   const taxCents = estimateTaxCents(portfolio, sells);
-  const buys = split(move - taxCents, under.map((g) => -g.cents)).map((amount, i) =>
+  const buys = split(move - taxCents, under.map((g) => -g.cents)).flatMap((amount, i) =>
     buyInto(portfolio, under[i].assetClass, amount, source),
   );
   return { trades: [...sells, ...buys].filter((trade) => trade.amount_usd > 0), taxCents };

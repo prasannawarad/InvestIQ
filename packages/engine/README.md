@@ -44,6 +44,7 @@ Tests are in `src/index.test.ts` (tsc plus a node script). The checks that money
 - The gap closed is measured before tax. Tax comes out of what is bought, so the result lands slightly under the target.
 - Sales equal purchases plus tax plus fees, to the cent.
 - It sells the largest holdings of a class first, and no more than half of each unless the class needs more.
+- It buys more of the largest fund in a class. Stock purchases are split evenly over up to four of the smallest stocks, at least $50 each.
 - What-if and panic plans never buy stocks.
 - Gaps under 1 point and moves under $1 are ignored.
 - If a class has no holding to buy into, a starter fund from `asset-classes.ts` is used.

@@ -48,7 +48,7 @@ Every figure below comes from the demo data ($5,000 in 13 holdings) and the engi
 3. Tap "Run a scenario". `/rebalance` opens on "What if markets drop 20%?"
 4. If she did nothing, $5,000 would become about $4,308. That is less than a 20% fall because a third of her money is in bonds, gold and cash.
 5. Read Kuber's summary: sell $175 of Apple, $175 of Johnson & Johnson and $75 of JPMorgan Chase, then buy $210 of the bond fund and $210 of the gold fund. Stocks go from 65% to 57%.
-6. Scroll to the receipt: $5,000 before, $4,996 after. Tax $4 (a flat 15% estimate), fees $0. House about 2 months later, retirement about 11 months later (these depend on today's date, so check them). The receipt also says neither goal is on time at $250 a month each. Say it out loud: "Playing it safer has a price, and we show it."
+6. Scroll to the receipt: $5,000 before, $4,996 after. Tax $4 (a flat 15% estimate), fees $0. House about 2 months later, retirement about 11 months later (these depend on her savings and mix). The receipt also says neither goal is on time at $250 a month each. Say it out loud: "Playing it safer has a price, and we show it."
 7. Open one trade to see "Why this trade".
 8. Tap "Confirm changes". `/home` now shows $4,996.
 

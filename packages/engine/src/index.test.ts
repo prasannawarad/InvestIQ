@@ -231,7 +231,21 @@ function testExplainStockFit(): void {
   assert(explainStockFit([], withGoal(2)) === null, "no stocks means no note");
 }
 
+function testStockPurchasesAreSpread(): void {
+  const [base] = samplePortfolio.holdings;
+  const make = (symbol: string, asset_class: "equity" | "cash", value: number) => ({
+    ...base, symbol, name: symbol, asset_class, current_value: value, unrealized_pnl: 0,
+  });
+  const holdings = [...[300, 280, 150, 140, 130, 120].map((v, i) => make(`S${i}`, "equity", v)), make("CASH", "cash", 1880)];
+  const plan = recommendRebalance({ ...samplePortfolio, holdings }, { equity: 60, debt: 0, gold: 0, cash: 40 }, "drift");
+  const buys = plan.trades.filter((t) => t.action === "buy");
+  assert(buys.map((t) => t.symbol).join() === "S5,S4,S3,S2", `purchases should go to the four smallest stocks, got ${buys.map((t) => t.symbol)}`);
+  const amounts = buys.map((t) => t.amount_usd);
+  assert(Math.max(...amounts) - Math.min(...amounts) < 0.05, "purchases should be split evenly");
+}
+
 function run(): void {
+  testStockPurchasesAreSpread();
   testExplainStockFit();
   testExplainFit();
   testSimulateScenario();

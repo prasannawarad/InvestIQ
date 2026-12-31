@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { colors, radii, typography } from "@investiq/ui/tokens";
 import { useAuth } from "./auth/AuthProvider";
-import { DEMO_USER } from "../../lib/demoUser";
+import { accountLabel } from "../../lib/accountLabel";
 
 const mainLinks = [
   { name: "Home", path: "/home", icon: Home },
@@ -166,12 +166,12 @@ export function Sidebar() {
   const pathname = usePathname();
   const { user, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const fullName = user?.user_metadata?.full_name ?? `${DEMO_USER.firstName} ${DEMO_USER.lastName}`;
+  const fullName = accountLabel(user);
   const initials = fullName
     .split(" ")
     .slice(0, 2)
     .map((part: string) => part[0]?.toUpperCase() ?? "")
-    .join("") || "PS";
+    .join("");
 
   const activeLabel = useMemo(() => {
     const all = [...mainLinks, ...secondaryLinks];
