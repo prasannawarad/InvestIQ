@@ -4,6 +4,7 @@ import { getDemoFixtures } from "./demoFixtures";
 type Call = { table: string; op: string; payload?: unknown; filters: Array<[string, unknown]> };
 const calls: Call[] = [];
 let failure: { message: string } | null = null;
+let noRowMatches = false;
 
 /** Minimal stand-in for the Supabase query builder: records each write and resolves when awaited. */
 vi.mock("./supabase", () => ({
@@ -26,6 +27,7 @@ vi.mock("./supabase", () => ({
           return builder;
         },
         single: async () => result(),
+        maybeSingle: async () => (noRowMatches ? { data: null, error: null } : result()),
         then: (resolve: (value: unknown) => void) => resolve(result()),
       };
       return builder;
@@ -39,6 +41,7 @@ const { planDiscovery } = await import("./applyDiscoveryCommit");
 beforeEach(() => {
   calls.length = 0;
   failure = null;
+  noRowMatches = false;
 });
 
 describe("supabaseStore", () => {
@@ -55,6 +58,16 @@ describe("supabaseStore", () => {
     ]);
     expect(calls.filter((c) => c.op === "insert")).toHaveLength(1);
     expect(calls.filter((c) => c.op !== "insert").every((c) => c.filters.some(([k]) => k === "user_id"))).toBe(true);
+  });
+
+  it("only writes when the portfolio is still the version the plan was made from", async () => {
+    const data = await getDemoFixtures();
+    data.portfolio.updated_at = "2026-06-01T00:00:00.123456+00:00";
+    noRowMatches = true;
+    const change = planDiscovery(data, [{ symbol: "TFHLD", amount_usd: 100 }], "2026-06-02T00:00:00Z");
+    await expect(supabaseStore.commitPortfolio(change)).rejects.toThrow(/portfolio changed/);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].filters).toContainEqual(["updated_at", "2026-06-01T00:00:00.123456+00:00"]);
   });
 
   it("scopes goal writes to the user and surfaces database errors", async () => {

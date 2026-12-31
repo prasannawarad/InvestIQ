@@ -11,10 +11,10 @@ import {
 import type { ZodError } from "zod";
 import { loadDemoDashboard, saveDemoDashboard } from "./demoStore";
 import { isLocalDemoMode } from "./localDemo";
-import type { PortfolioChange } from "./portfolioMath";
+import { portfolioFingerprint, type PortfolioChange } from "./portfolioMath";
 import { supabase } from "./supabase";
 import type { GoalRow, JsonRecord, ProfileRow } from "./supabaseData";
-import { UserError } from "./userError";
+import { PortfolioChangedError, UserError } from "./userError";
 
 type ProfilePatch = Partial<Pick<ProfileRow, "financial_context" | "risk_profile" | "preferences">>;
 
@@ -38,13 +38,17 @@ function firstError(...results: Array<{ error: { message: string } | null }>): v
 export const supabaseStore: DataStore = {
   async commitPortfolio(change) {
     const { updated_at } = change.portfolio;
-    firstError(
-      await supabase
-        .from("portfolios")
-        .update(change.portfolio)
-        .eq("id", change.portfolioId)
-        .eq("user_id", change.userId),
-    );
+    // Only the first of two competing saves finds the version it expects. The rest is not one
+    // transaction, so a read in the middle of a save, or a lost connection, can still see half of it.
+    const claim = supabase
+      .from("portfolios")
+      .update(change.portfolio)
+      .eq("id", change.portfolioId)
+      .eq("user_id", change.userId);
+    const { updatedAt } = change.basis;
+    const claimed = await (updatedAt ? claim.eq("updated_at", updatedAt) : claim).select("id").maybeSingle();
+    firstError(claimed);
+    if (!claimed.data) throw new PortfolioChangedError();
     for (const id of change.removedIds) {
       firstError(await supabase.from("holdings").delete().eq("id", id).eq("user_id", change.userId));
     }
@@ -114,6 +118,7 @@ export const supabaseStore: DataStore = {
 export const demoStore: DataStore = {
   async commitPortfolio(change) {
     const data = await loadDemoDashboard();
+    if (portfolioFingerprint(data) !== change.basis.fingerprint) throw new PortfolioChangedError();
     const { as_of, summary, allocation } = change.portfolio;
     saveDemoDashboard({
       ...data,

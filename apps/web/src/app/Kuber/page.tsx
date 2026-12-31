@@ -11,7 +11,7 @@ import { applyDiscoveryCommit } from "../../lib/applyDiscoveryCommit";
 import { maxAdd } from "../../lib/discovery";
 import { formatUsd } from "../../lib/format";
 import { useDashboard } from "../../lib/useDashboard";
-import { userMessage } from "../../lib/userError";
+import { PortfolioChangedError, userMessage } from "../../lib/userError";
 import {
   investiqButtonStyle,
   investiqFieldStyle,
@@ -131,7 +131,7 @@ let lastSearch: { status: Status; matches: Match[]; basket: BasketLine[]; budget
 };
 
 export default function KuberPage() {
-  const { userId, data, failed } = useDashboard();
+  const { userId, data, failed, reload } = useDashboard();
   const router = useRouter();
   const [status, setStatus] = useState<Status>(lastSearch.status);
   const [showFilters, setShowFilters] = useState(false);
@@ -251,6 +251,7 @@ export default function KuberPage() {
       setStatus("standby");
       router.push("/home");
     } catch (error) {
+      if (error instanceof PortfolioChangedError) await reload(); // the basket stays, with fresh numbers
       toast.error(userMessage(error, "Could not save your basket. Please try again."));
     } finally {
       setConfirming(false);

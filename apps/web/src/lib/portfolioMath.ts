@@ -10,7 +10,15 @@ export type PortfolioChange = {
   updated: HoldingRow[];
   inserted: HoldingRow[];
   removedIds: string[];
+  /** What the change was worked out from. The store refuses to save if this is no longer current. */
+  basis: { updatedAt?: string; fingerprint: string };
 };
+
+/** Changes whenever a holding or the portfolio itself is saved. */
+export function portfolioFingerprint({ portfolio, holdings }: Pick<SupabaseDashboardData, "portfolio" | "holdings">): string {
+  const rows = holdings.map((h) => `${h.id}:${h.quantity}:${h.current_value}`).sort();
+  return [portfolio.as_of, ...rows].join("|");
+}
 
 function roundTo(n: number, places: number): number {
   return Math.round(n * 10 ** places) / 10 ** places;
@@ -144,6 +152,7 @@ export function buildPortfolioChange(
     },
     updated: holdings.filter((h) => previousIds.has(h.id)),
     inserted: holdings.filter((h) => !previousIds.has(h.id)),
+    basis: { updatedAt: data.portfolio.updated_at, fingerprint: portfolioFingerprint(data) },
     removedIds: [...previousIds].filter((id) => !nextIds.has(id)),
   };
 }

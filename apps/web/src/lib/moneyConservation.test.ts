@@ -6,6 +6,7 @@ import { planRebalance } from "./applyRebalanceCommit";
 import { getDemoFixtures } from "./demoFixtures";
 import { mapDashboardToPortfolio } from "./engineAdapter";
 import type { PortfolioChange } from "./portfolioMath";
+import { PortfolioChangedError } from "./userError";
 import type { HoldingRow, SupabaseDashboardData } from "./supabaseData";
 
 const MODES: Array<{ source: RebalanceSource; scenario: ScenarioName }> = [
@@ -159,10 +160,10 @@ describe("one plan at a time", () => {
       patch(copy);
       return () => planRebalance(data, copy, "x");
     };
-    expect(broken((r) => { r.trades[0].amount_usd = 9999; })).toThrow(/no longer matches/);
-    expect(broken((r) => { r.trades[0].symbol = "GONE"; })).toThrow(/no longer matches/);
-    expect(broken((r) => { r.trades.pop(); })).toThrow(/no longer matches/);
-    expect(broken((r) => { r.tax_cost_usd += 1; })).toThrow(/no longer matches/);
+    expect(broken((r) => { r.trades[0].amount_usd = 9999; })).toThrow(PortfolioChangedError);
+    expect(broken((r) => { r.trades[0].symbol = "GONE"; })).toThrow(PortfolioChangedError);
+    expect(broken((r) => { r.trades.pop(); })).toThrow(PortfolioChangedError);
+    expect(broken((r) => { r.tax_cost_usd += 1; })).toThrow(PortfolioChangedError);
   });
 
   it("creates a holding for a class the user does not own", async () => {

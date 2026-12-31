@@ -8,6 +8,7 @@ import { DEMO_DATA_KEY, resetDemoData } from "./demoStore";
 import { DEMO_USER } from "./demoUser";
 import { mapDashboardToPortfolio } from "./engineAdapter";
 import { getDashboardData } from "./supabaseData";
+import { PortfolioChangedError } from "./userError";
 
 const uid = DEMO_USER.uuid;
 const load = () => getDashboardData({} as SupabaseClient, uid);
@@ -56,6 +57,24 @@ describe("demo storage", () => {
     expect(after.portfolio.allocation.target_allocation).toEqual(before.portfolio.allocation.target_allocation);
     expect(after.holdings).not.toEqual(before.holdings);
     expect(sum).toBeCloseTo(5000 - rec.tax_cost_usd, 2);
+  });
+
+  it("refuses to save over a change made in another tab", async () => {
+    const staleTab = await load();
+    const portfolio = mapDashboardToPortfolio(staleTab);
+    const rec = recommendRebalance(portfolio, { equity: 50, debt: 30, gold: 5, cash: 15 }, "panic");
+    await applyDiscoveryCommit(await load(), [{ symbol: "TFHLD", amount_usd: 125 }]);
+
+    await expect(applyRebalanceCommit(staleTab, rec)).rejects.toThrow(PortfolioChangedError);
+    await expect(applyDiscoveryCommit(staleTab, [{ symbol: "TFHLD", amount_usd: 1 }])).rejects.toThrow(/portfolio changed/);
+    expect((await load()).portfolio.summary.total_value).toBe(5125);
+  });
+
+  it("does not mind a goal or setting changed in another tab", async () => {
+    const data = await load();
+    await addGoal(uid, goal);
+    await applyDiscoveryCommit(data, [{ symbol: "TFHLD", amount_usd: 125 }]);
+    expect((await load()).goals).toHaveLength(3);
   });
 
   it("keeps discovery buys and adds to a position bought twice", async () => {

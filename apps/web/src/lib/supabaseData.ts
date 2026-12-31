@@ -38,6 +38,8 @@ export type PortfolioRow = {
   summary: JsonRecord;
   allocation: JsonRecord;
   risk_metrics: JsonRecord;
+  /** Set by the database on every save. Demo data does not have it. */
+  updated_at?: string;
 };
 
 export type HoldingRow = {
@@ -126,7 +128,7 @@ export async function getDashboardData(client: SupabaseClient, userId: string): 
   const portfolio = (await requireData(
     client
       .from("portfolios")
-      .select("id,user_id,external_portfolio_id,as_of,currency,summary,allocation,risk_metrics")
+      .select("id,user_id,external_portfolio_id,as_of,currency,summary,allocation,risk_metrics,updated_at")
       .eq("user_id", userId)
       .order("as_of", { ascending: false })
       .limit(1)
