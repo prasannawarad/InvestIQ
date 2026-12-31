@@ -83,10 +83,5 @@ export function serializeKuberContext(parts: {
     }
   }
 
-  lines.push("");
-  lines.push(
-    "When you reference numbers about this user’s portfolio or goals, use ONLY figures from this section. Quantitative projections for scenarios belong to InvestIQ Engine output if provided separately — never invent them.",
-  );
-
   return lines.join("\n").slice(0, MAX_CONTEXT_CHARS);
 }

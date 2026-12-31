@@ -30,13 +30,13 @@ export function createRateLimiter(maxPerMinute: number): RateLimiter {
   };
 }
 
-/** Netlify sets the first header itself. X-Forwarded-For can be faked when no proxy sits in front. */
+/**
+ * Who is calling. Netlify overwrites `x-nf-client-connection-ip`, so a visitor cannot fake it there.
+ * Anywhere else any such header could be made up, so all callers share one count.
+ */
 export function clientKey(request: Request): string {
-  return (
-    request.headers.get("x-nf-client-connection-ip")?.trim() ||
-    request.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
-    "unknown"
-  );
+  const address = process.env.ON_NETLIFY ? request.headers.get("x-nf-client-connection-ip")?.trim() : undefined;
+  return address || "everyone";
 }
 
 /** Shared by chat, narrate and jargon. Over the limit, those routes answer with the prepared reply. */

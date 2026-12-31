@@ -6,7 +6,7 @@ import { describeRecommendation } from "./describe-recommendation";
 import { streamElevenLabsSpeech } from "./elevenlabs";
 import { collectAllowedFigures, UnverifiedFigureError, verifiedSentences, type ScenarioSummary } from "./figures";
 import { GroqError, streamGroqChat, type GroqFailure, type GroqRuntimeConfig } from "./groq";
-import { KUBER_JARGON_PROMPT, KUBER_NARRATION_PROMPT, KUBER_SYSTEM_PROMPT } from "./prompts";
+import { KUBER_JARGON_PROMPT, KUBER_NARRATION_PROMPT, KUBER_FINAL_RULES, KUBER_SYSTEM_PROMPT } from "./prompts";
 import { serializeKuberContext } from "./serialize-context";
 import type { KuberContext } from "./types";
 
@@ -46,7 +46,7 @@ function recentTurns(messages: ChatMessage[]): ChatMessage[] {
 }
 
 function systemPrompt(context: KuberContext | undefined, blocks: string[] = []): string {
-  return [KUBER_SYSTEM_PROMPT, context ? serializeKuberContext(context) : "", ...blocks]
+  return [KUBER_SYSTEM_PROMPT, context ? serializeKuberContext(context) : "", ...blocks, KUBER_FINAL_RULES]
     .map((block) => block.trim())
     .filter(Boolean)
     .join("\n\n");

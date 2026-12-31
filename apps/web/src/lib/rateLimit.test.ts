@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { clientKey, createRateLimiter } from "./rateLimit";
 
 describe("createRateLimiter", () => {
@@ -18,9 +18,18 @@ describe("createRateLimiter", () => {
   });
 });
 
-it("prefers the address Netlify sets", () => {
+describe("clientKey", () => {
   const key = (headers: Record<string, string>) => clientKey(new Request("http://x", { headers }));
-  expect(key({ "x-nf-client-connection-ip": "1.1.1.1", "x-forwarded-for": "9.9.9.9" })).toBe("1.1.1.1");
-  expect(key({ "x-forwarded-for": "2.2.2.2, 3.3.3.3" })).toBe("2.2.2.2");
-  expect(key({})).toBe("unknown");
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("uses the address Netlify sets, and never X-Forwarded-For", () => {
+    vi.stubEnv("ON_NETLIFY", "true");
+    expect(key({ "x-nf-client-connection-ip": "1.1.1.1", "x-forwarded-for": "9.9.9.9" })).toBe("1.1.1.1");
+    expect(key({ "x-forwarded-for": "2.2.2.2" })).toBe("everyone");
+  });
+
+  it("trusts no header elsewhere, so faking one does not reset the count", () => {
+    vi.stubEnv("ON_NETLIFY", "");
+    expect(key({ "x-nf-client-connection-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2" })).toBe("everyone");
+  });
 });
