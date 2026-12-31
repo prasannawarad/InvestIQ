@@ -133,7 +133,7 @@ export function KuberPanel({
                       <button
                         type="button"
                         style={styles.speakBtn}
-                        aria-label="Read aloud"
+                        aria-label="Listen to this reply"
                         onClick={() => onSpeak(message.text)}
                       >
                         Listen

@@ -82,6 +82,20 @@ function toApiTurns(rows: ChatRow[]): { role: "user" | "assistant"; content: str
 }
 
 
+/** Tab past either end of the dialog wraps round. Focus that has left it comes back in. */
+function keepTabInside(panel: HTMLElement, event: KeyboardEvent) {
+  const items = [...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), a[href]")];
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) return;
+  const current = document.activeElement;
+  const edge = event.shiftKey ? first : last;
+  if (current === edge || !panel.contains(current)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 const HINT_MESSAGES = [
   "How's your portfolio today?",
   "Ask Kuber anything →",
@@ -108,6 +122,7 @@ export function FloatingKuber() {
   const { cancel: cancelSpeech } = speech;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fabRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
 
   const overlayTransition = reduceMotion ? { duration: 0 } : panelTransition;
@@ -177,7 +192,7 @@ export function FloatingKuber() {
     cancelSpeech();
   }, [isOpen, stopSpeakPlayback, cancelSpeech]);
 
-  /** Keyboard users start in the message box, close with Escape, and land back on the button. */
+  /** Keyboard users start in the message box, stay inside the dialog, close with Escape, and land back on the button. */
   useEffect(() => {
     if (!isOpen) {
       if (wasOpenRef.current) fabRef.current?.focus();
@@ -188,6 +203,7 @@ export function FloatingKuber() {
     inputRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setIsOpen(false);
+      if (event.key === "Tab" && panelRef.current) keepTabInside(panelRef.current, event);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -322,6 +338,7 @@ export function FloatingKuber() {
                 <motion.button
                   key="kuber-backdrop"
                   type="button"
+                  tabIndex={-1}
                   aria-label="Close Kuber backdrop"
                   className="fixed inset-0 cursor-default bg-transparent"
                   style={{
@@ -338,6 +355,7 @@ export function FloatingKuber() {
 
                 <motion.div
                   key="kuber-panel"
+                  ref={panelRef}
                   className="fixed bottom-6 right-6 flex h-[520px] max-h-[calc(100vh-3rem)] w-[min(100vw-1.75rem,26rem)] flex-col overflow-hidden ring-2"
                   style={{
                     zIndex: Z_PANEL,
@@ -433,7 +451,7 @@ export function FloatingKuber() {
                                         borderColor: colors.border,
                                         color: colors.accent,
                                       }}
-                                      aria-label="Read this reply aloud"
+                                      aria-label="Listen to this reply"
                                       disabled={isSending}
                                       onClick={() => void speakLine(chat.content)}
                                     >
