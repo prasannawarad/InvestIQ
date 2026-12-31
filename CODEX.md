@@ -24,7 +24,7 @@ investiq/
 │   ├── web/         Next.js 16 — the main product
 │   └── extension/   Plasmo Chrome extension
 ├── packages/
-│   ├── ui/          Design tokens + shared components
+│   ├── ui/          Design tokens (no components)
 │   ├── kuber/       Groq + ElevenLabs integration
 │   ├── engine/      Deterministic portfolio math
 │   ├── data/        Zod schemas + Priya fixtures (contract/fallback)

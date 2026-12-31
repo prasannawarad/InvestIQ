@@ -6,7 +6,7 @@ InvestIQ helps a non-savvy user track investments, understand risk in plain lang
 
 The product is intentionally narrow: it follows one user (Priya, a 38-year-old teacher with a $5,000 portfolio, a house goal for 2029 and a retirement goal for 2052) through a three-day demo arc covering education, exploration, and a market shock.
 
-![Home page with total value, today's change and health score](docs/screenshots/home.png)
+![Home page with total value, last day's change and health score](docs/screenshots/home.png)
 
 ## Status
 
@@ -18,7 +18,7 @@ The product is intentionally narrow: it follows one user (Priya, a 38-year-old t
 | Needs a Groq key | Live Kuber answers |
 | Needs ElevenLabs keys | Hearing Kuber (the Listen buttons) |
 | Built, not checked against the real service | Supabase sign-in and saving, Groq and ElevenLabs since the December 2026 rewrite, Netlify settings |
-| Example data | News items, chart history, stock key stats, and every investment on `/Kuber` |
+| Example data | News items, the path of the chart, stock key stats, and every investment on `/Kuber` |
 | Not built | Notifications (the preference is saved, nothing is sent), brokerage connections, live prices |
 
 | Rebalance receipt | A holding explained |
@@ -56,9 +56,9 @@ More: [Kuber widget](docs/screenshots/kuber-widget.png), [profile](docs/screensh
 InvestIQ has three Kuber-powered surfaces and one shared portfolio engine.
 
 **Web app surfaces**
-- `/home` — dashboard with a plain-language hero sentence, three core stats, a journey chart, ask-Kuber prompt chips, and a holdings preview.
+- `/home` — dashboard with a plain-language opening sentence, three core stats, an example history chart, ask-Kuber prompt chips, and a holdings preview.
 - `/current` — holdings grid with per-holding fit scores; click through to `/current/[symbol]` for a detail page that explains *why* a holding fits (or doesn't) the user's risk profile, horizon, and goals.
-- `/Kuber` — discovery agent. Filter by goal, risk, and theme; the engine returns ranked candidates with a `why_match` rationale; tap one for `/Kuber/preview/[symbol]` (research layout); add to a basket and **Review & Confirm** saves the new holdings.
+- `/Kuber` — discovery agent. Filter by amount, risk and theme; the engine returns ranked candidates with a `why_match` rationale; tap one for `/Kuber/preview/[symbol]` (research layout); add to a basket and **Review & Confirm** saves the new holdings.
 - `/rebalance` — three modes (drift, scenario, panic) with a transparent trade receipt: tax cost, fees, and projected goal impact. Every trade has a "Why this trade" expansion. Nothing is saved until you confirm.
 - `/panic` — calm full-page response to a market shock. The default message is "Take a breath. Most of the time, the right thing to do is nothing."
 - `/settings` — tone, notification preference, voice on/off and risk level. In demo mode it can also reset the demo data.
@@ -241,7 +241,7 @@ pnpm dev:extension
 pnpm type-check && pnpm lint && pnpm test
 ```
 
-Tests cover the engine, `packages/kuber` and the web app's lib and API routes. Groq is always faked. CI runs the same checks plus a build with no env vars.
+Tests cover the engine, `packages/kuber`, the web app's lib and API routes, and the extension's page classifier. One suite confirms thousands of plans on random portfolios and checks that no money appears or disappears. Groq is always faked. CI runs the same checks plus a build with no env vars.
 
 ### Load the extension in Chrome
 
@@ -312,7 +312,7 @@ If Groq is not set up or fails, Kuber gives a prepared answer from [packages/kub
 
 | Path | Purpose |
 |---|---|
-| `/` | Root redirect |
+| `/` | Sign-in (goes to `/home` when signed in) |
 | `/home` | Dashboard: hero sentence, stats, journey chart, ask-Kuber chips |
 | `/current` | Holdings grid with fit scores |
 | `/current/[symbol]` | Holding detail with "How this fits" panel |
@@ -332,7 +332,7 @@ If Groq is not set up or fails, Kuber gives a prepared answer from [packages/kub
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/api/engine/rebalance` | POST | Compute rebalance recommendation (drift / scenario / panic / discover modes) |
+| `/api/engine/rebalance` | POST | Compute rebalance recommendation (drift, scenario or panic) |
 | `/api/engine/scenario` | POST | Simulate a single scenario without committing trades |
 | `/api/engine/matches` | POST | Discovery: rank candidates against the user's profile |
 
@@ -360,13 +360,7 @@ If Groq is not set up or fails, Kuber gives a prepared answer from [packages/kub
 
 Deterministic portfolio math. **No LLM, no network calls, no unseeded randomness.**
 
-Exports:
-- `simulateScenario(portfolio, scenario)` — scenarios: `market-drop-20`, `market-drop-30`, `inflation-stays-high`, `withdraw-20-percent`, `lose-job-need-emergency`
-- `recommendRebalance(portfolio, profile, mode)` — modes: drift (5% threshold), scenario (0.85x adjustment), panic (3% threshold, 0.6x adjustment), discover (3% budget, new money only)
-- `computeFitScore(holding, profile)` — weighted: 40% risk alignment + 30% horizon fit + 20% concentration + 10% diversification
-- `computeGoalImpact(portfolio, goal, postTradeAllocation)` — projects months-to-target under post-trade allocation
-- `generateMatches(profile, filters)` — ranks candidates from `universe.ts` by industry/size/risk/diversification/keyword fit
-- `getUniverseCandidateBySymbol(symbol)` — fetch candidate metadata
+Main exports: `simulateScenario`, `recommendRebalance`, `computeGoalImpact`, `computeFitScore`, `computePortfolioHealth`, `generateMatches`. Signatures, scenario numbers, rebalancing rules and simplifications are in [packages/engine/README.md](packages/engine/README.md).
 
 Run tests: `pnpm --filter @investiq/engine test`
 
@@ -444,7 +438,7 @@ The 5.5-minute demo arc lives in [DEMO.md](DEMO.md):
 | Intro | 30s | Meet Priya — who she is, what she has, what she wants |
 | Day 1 — Education | 60s | Priya reads an article about interest rates. The extension panel opens and Kuber relates it to her bond fund (25% of her money). No action needed. |
 | Day 2 — Exploration | 90s | `/home` → ask-Kuber chip → `/current` → fit scores → `/current/[symbol]` → jargon explanation |
-| Day 3 — Panic | 120s | Scary headlines → `/panic` → "Run a scenario" → `/rebalance` for a 20% drop ($5,000 → about $4,308 if she did nothing) → four small trades, $3 tax → Confirm → `/home` shows $4,997 |
+| Day 3 — Panic | 120s | Scary headlines → `/panic` → "Run a scenario" → `/rebalance` for a 20% drop ($5,000 → about $4,308 if she did nothing) → five small trades, $4 tax → Confirm → `/home` shows $4,996 |
 | Outro | 30s | Three surfaces, one Kuber, full transparency |
 
 Presenter notes are at the end of [DEMO.md](DEMO.md).

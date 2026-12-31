@@ -1,6 +1,6 @@
 # InvestIQ Chrome extension (Kuber)
 
-Plasmo + React content script + browser-action popup. Kuber renders as a **persistent teal bubble** (shadow DOM); opening it shows the contextual chat panel.
+Plasmo + React content script + browser-action popup. Kuber renders as a **persistent teal bubble** (closed shadow root, so page scripts cannot read the chat); opening it shows the contextual chat panel.
 
 ## Dev setup
 
@@ -25,11 +25,12 @@ The overlay POSTs JSON to `[PLASMO_PUBLIC_APP_URL]/api/kuber/chat` from the inje
 ## Behaviour
 
 - **Bubble**: draggable bottom-right (“K”). **Unread dot** when the page context fingerprint changes while the panel is collapsed.
-- **SPA**: listens for DOM changes + `history` navigation and refreshes context for greetings and `/api/kuber/chat` payloads.
+- **Single-page sites**: watches the document for new content to refresh the greeting, and reads the page again when a question is sent.
+- **Greeting**: `lib/classify.ts` decides the topic from the page title and clear market terms. Only a story about rates being held gets its own greeting.
 - **Popup**: connection and sign-in status from the app's `/api/status`, the voice toggle (`chrome.storage`), open/show/hide Kuber on this site, and a link to the app. Uses `investiq:ping` to tell when Kuber is not running on the page.
 - **Gmail**: `shouldInjectOnCurrentPage()` keeps Kuber off `mail.google.com`.
 - **No voice input**: the content script would ask for the microphone in the name of the website being read, and many sites block it. Voice input is in the web app only.
-- **No account data**: requests from other sites carry no session, so with Supabase set up Kuber gives general answers here. In demo mode it uses the example portfolio.
+- **No account data**: requests from other sites carry no session, so Kuber always uses the example portfolio here and says so under live answers.
 - **Restricted pages**: Chrome internal URLs and the Web Store have no overlay (expected).
 
 ## Production build test
@@ -42,4 +43,4 @@ Load `apps/extension/build/chrome-mv3-prod`.
 
 After installing or upgrading, **reload normal tabs** once so the content script attaches.
 
-On pages about interest rates (see `lib/classify.ts`), the panel also offers a short prepared walkthrough.
+On pages about rates being held, the panel also offers a short prepared walkthrough.

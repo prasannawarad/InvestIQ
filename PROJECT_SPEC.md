@@ -15,10 +15,13 @@ If something here conflicts with code in the repo, check the status table below 
 > | Routes in §2.2 | **Shipped**, including `/profile` editing (finances, goals), `/settings` Save and a demo reset. |
 > | `/rebalance` + engine | **Shipped:** three modes, receipts with goal impact, Confirm, "Why this trade", and Kuber narration with a number check that falls back to engine-written text. |
 > | Floating widget (§2.4) | **Shipped:** chips, streaming, mic input, playback button, routing of what-if requests to `/rebalance`. |
-> | Extension + `/extension` | **Shipped**, tested by hand in Chromium only. No microphone in the extension: the browser would ask for it in the host site's name. Requests carry no session, so a signed-in Supabase user gets the demo portfolio there. |
+> | Extension + `/extension` | **Shipped**, tested by hand in Chromium only. No microphone in the extension: the browser would ask for it in the host site's name. Requests carry no session, so it answers from the example portfolio and says so. |
 > | Voice | Playback starts from a Listen button, not by itself. Not checked against a live ElevenLabs account. |
-> | Journey chart | Example history scaled to today's value. The milestone notes in §3.1 are not built. |
-> | Fit scores | 12 of the 13 demo holdings are amber, not one, because the house goal is under 36 months away. |
+> | Journey chart | An example path from the amount invested to today's value, so it ends on the real gain. The milestone notes in §3.1 are not built. |
+> | Fit scores | Steps match the health verdict: 80 strong, 70 good, lower amber. Stocks score 73 because the house goal is under 36 months away, and `/current` says so. |
+> | Tax | A flat 15% of the gain on every sale, shown as an estimate. |
+> | Goal dates | Worked out from the user's monthly savings, shared by priority. Priya's goals are not on time at her rate, and the receipt says so. |
+> | Saving | Refused if the portfolio changed since the plan was made. In Supabase a save is several requests, not one transaction. |
 > | Notifications | The preference is saved. Nothing is sent. |
 > | Demo mode | **Shipped:** runs with no env vars; edits persist in the browser. |
 > | Supabase mode | Sessions are kept in cookies so route handlers can read them. Unit tested; **not checked against a real project**. |
@@ -55,7 +58,7 @@ The demo tells three vignettes from Priya's life. See `DEMO.md` for the script. 
 
 - **Day 1** — Priya reads a CNBC article. The Chrome extension overlays Kuber. Kuber connects the news to her bond fund, tells her to do nothing.
 - **Day 2** — Priya checks the app. /home → /current → a holding detail. She asks Kuber (via the floating widget) about jargon, sees what her fund fee costs in dollars.
-- **Day 3** — Priya panics about a market drop. Taps "I'm freaking out." Runs the "market drops 20%" scenario via /rebalance. Kuber narrates. She confirms four small trades.
+- **Day 3** — Priya panics about a market drop. Taps "I'm freaking out." Runs the "market drops 20%" scenario via /rebalance. Kuber narrates. She confirms five small trades.
 
 ---
 
@@ -144,7 +147,7 @@ Active link: muted teal text + thin teal vertical bar on left edge.
 Vertical order from top:
 
 1. **Hero block.** Large serif sentence ("Your portfolio is healthy.") with a small icon (sun for healthy, cloud for caution, storm for "needs attention"). Right rail: "I'm freaking out" coral button + "Run a scenario" teal outline button (links to /rebalance).
-2. **Three stat cards.** Total Value, Today's Change (in MUTED gray for small moves like 0.05%; only red for >2% drops), Health Score with a one-word verdict.
+2. **Three stat cards.** Total Value, the last day's change with its date (in MUTED gray for small moves like 0.05%; only red for >2% drops), Health Score with a one-word verdict.
 3. **Journey chart.** Line chart of portfolio value over 1Y default, with milestone annotations ("Started," "Added $500," "Market dip"). Time toggle pills: 1M / 3M / YTD / 1Y / All.
 4. **Ask Kuber chips.** 4 chips that open the floating widget pre-filled: "Am I at risk?", "What should I know today?", "Why did my portfolio drop?", "Should I worry about the news?"
 5. **What you should know today.** 2 cards. Headline + plain summary + "What this means for you" connector sentence tied to her holdings.
@@ -159,11 +162,11 @@ Grid of holding cards (3-column desktop, 1-column mobile). Each card:
 - Small logo or letter avatar
 - Friendly name + plain-language size label ("Big established company" not "Mid cap")
 - Location (country)
-- Fit score badge — green ≥80, amber 60–79, coral <60
+- Fit score badge — green ≥80, teal 70–79, amber <70
 - Dollar value + "X% of portfolio" small text
 - "Ask Kuber" link (opens floating widget pre-filled with "tell me about [name]")
 
-Cards with fit < 80 get an amber border. Tap card → /current/[symbol].
+Cards with fit < 70 get an amber border. Tap card → /current/[symbol].
 
 ### 3.3 /current/[symbol]
 
@@ -233,7 +236,7 @@ Shows 6–10 match cards after Start is clicked. Each card:
 
 - Logo + company/fund name
 - Industry · size · location (small text)
-- Match % badge (large, top-right corner). Green ≥80, amber 60–79.
+- Match % badge (large, top-right corner). Green ≥80, teal 70–79, amber below.
 - Expandable "Why this match" — bullet list of 3–4 reasons in plain English (e.g. "Big established tech company", "Matches your interest in stable companies", "Would bring tech exposure from 12% to 14%")
 - **+Add button** — clicking opens an "Add holding" popup (NOT inline input)
 
@@ -419,9 +422,9 @@ In `packages/engine`. **No LLM calls.** All numbers shown to judges come from he
 
 ```ts
 simulateScenario(portfolio, scenarioName) → ScenarioResult
-recommendRebalance(portfolio, target, source) → RebalanceRecommendation
+recommendRebalance(portfolio, target, source, money?) → RebalanceRecommendation
 computeFitScore(holding, userProfile) → number
-computeGoalImpact(portfolio, trades, goals) → GoalImpact[]
+computeGoalImpact(portfolio, trades, goals, monthlySavings) → GoalImpact[]
 generateMatches(filters, userProfile, portfolio) → MatchCandidate[]   // NEW for /Kuber discovery
 ```
 
@@ -442,13 +445,13 @@ The universe is fictional but plausible — names like "TechFin Holdings", "Bhar
 ### 5.3 Other functions
 
 - **simulateScenario**: 5 scenarios. `market-drop-20` is the demo scenario; must be airtight.
-- **recommendRebalance**: drift / scenario / panic / discover sources.
-- **computeFitScore**: 0–100. Green ≥80, amber 60–79, coral <60.
-- **computeGoalImpact**: simple expected-return model — equity 8%, debt 6%, gold 4%, cash 1%.
+- **recommendRebalance**: drift / scenario / panic sources. Rules in `packages/engine/README.md`.
+- **computeFitScore**: 0–100. Green ≥80, teal 70–79, amber below.
+- **computeGoalImpact**: simple expected-return model — equity 8%, debt 6%, gold 4%, cash 1%, with monthly savings shared by goal priority.
 
 ### 5.4 Out of scope
 
-- Tax-lot accounting (flat 10% LTCG estimate)
+- Tax-lot accounting (flat 15% estimate on gains)
 - Real Monte Carlo
 - International tax / regulations
 - Real fees (always $0 in receipt)
@@ -584,7 +587,7 @@ amber:             #e8bd5c  caution
 
 Type: Inter for UI, DM Serif Display for hero sentences and big numbers.
 Radii: 8 / 12 / 16 / 24 / pill.
-NO red except real errors. Today's Change is muted gray for small moves.
+NO red except real errors. The day's change is muted gray for small moves.
 
 ---
 
@@ -606,7 +609,7 @@ Env vars on Netlify match `.env.example`. **Nothing is deployed right now.**
 - No production security review
 - No internationalization
 - No real Monte Carlo
-- No tax-lot accounting; flat LTCG estimate
+- No tax-lot accounting; flat 15% estimate on gains
 - No analyst-rating data feeds
 - No real-time price feed
 - No paid voice cloning
@@ -624,8 +627,8 @@ If a judge asks "how would you scale?": production Supabase/Postgres hardening o
 1. Priya logs in (or pre-logged on demo machine)
 2. /home renders with hero, three numbers, journey chart, ask-Kuber chips, "what you should know today," holdings preview
 3. Tap an "Ask Kuber" chip → floating widget opens with question pre-filled → response streams (a labelled prepared answer without a Groq key); a Listen button plays it with ElevenLabs
-4. Navigate to /current → grid with amber borders on holdings that fit less well
-5. Tap an amber card → /current/[symbol] detail with "How this fits your portfolio" panel
+4. Navigate to /current → grid with fit scores, a line explaining them, and an amber border on holdings that fit less well
+5. Tap a card → /current/[symbol] detail with "How this fits your portfolio" panel
 6. Tap (i) icon → popover with plain explanation
 7. Back to /home → tap "I'm freaking out" → /panic with calm treatment
 8. Tap "Run a scenario" → `/rebalance?source=scenario` (scenario mode; picker shows “What if the market drops 20%?” and related scenarios).

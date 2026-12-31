@@ -16,7 +16,7 @@ Every figure below comes from the demo data ($5,000 in 13 holdings) and the engi
 2. Click Kuber's button at the bottom right of the page (or the toolbar icon, then "Ask Kuber about this page").
 3. Kuber's opening line is already there: "Hey Priya. I see you're reading about rates and central-bank decisions. Here's the short version: rates staying steady is mildly good news for the bond part of your portfolio. Want me to walk you through why?"
 4. Tap "Listen" to hear it (needs an ElevenLabs key).
-5. Tap "Yes, walk me through it". With a Groq key the answer is live; without one it is a prepared answer and says so.
+5. Tap "Yes, walk me through it" for a short prepared explanation. Questions typed in the box get a live answer with a Groq key, and a labelled prepared one without.
 6. Say: "Her bond fund is 25% of her money. Kuber's job here is to tell her when she does not need to act."
 7. Close the panel.
 
@@ -26,13 +26,13 @@ Every figure below comes from the demo data ($5,000 in 13 holdings) and the engi
 
 **Setting:** Priya opens the web app.
 
-1. `/home`: "Your portfolio is in good shape. It is down $12 today, which is a normal small move."
-2. Three numbers: $5,000 total, −$12 today, health score 79 ("Good").
-3. The chart. It is example history and the page says so.
+1. `/home`: "Your portfolio is in good shape. It was down $12 on May 1, 2026, which is a normal small move." (Prices are not live, so the page names the day.)
+2. Three numbers: $5,000 total, −$12 on the last day, health score 79 ("Good").
+3. The chart. It ends on her real gain, $200 (4.17%) more than she put in. The path is made up and the page says so.
 4. "What you should know today": two news items, each with what it means for her.
 5. Tap the "Why did my portfolio drop?" chip. The panel opens with the question filled in. Press send.
-6. Go to `/current`. Most cards have an amber border: her house goal is under three years away, so stocks are not an ideal fit for that money. Gold is green at 92%.
-7. Open Apple (73% fit). Show "How this fits your portfolio": 7% of her money, bought at $165, up 9.4%, about $27 of gain if she sold.
+6. Go to `/current`. The line at the top explains the scores: her stocks score 73 because the house goal is due in 2029. That still counts as good. Gold is highest at 92%; the cash fund has an amber border at 69%.
+7. Open Apple (73% fit). Show "How this fits your portfolio": 7% of her money, bought at $165, up 9.4%, about $27 of gain and $4 of tax if she sold.
 8. Tap the (i) next to P/E ratio for a plain explanation.
 9. Tap "Ask Kuber more". The panel opens with the question ready.
 10. Optional: open the bond fund (BND). Its fee costs her about $0.38 a year.
@@ -47,10 +47,10 @@ Every figure below comes from the demo data ($5,000 in 13 holdings) and the engi
 2. `/panic`: "Take a breath. Most of the time, the right thing to do is nothing."
 3. Tap "Run a scenario". `/rebalance` opens on "What if markets drop 20%?"
 4. If she did nothing, $5,000 would become about $4,308. That is less than a 20% fall because a third of her money is in bonds, gold and cash.
-5. Read Kuber's summary: sell $220 of Johnson & Johnson and $180 of JPMorgan Chase, buy $200 of the bond fund and $200 of the gold fund. Stocks go from 65% to 57%.
-6. Scroll to the receipt: $5,000 before, $4,997 after. Tax $3, fees $0. House about 1 month later, retirement about 7 months later. Say it out loud: "Playing it safer has a price, and we show it."
+5. Read Kuber's summary: sell $175 of Apple, $175 of Johnson & Johnson and $75 of JPMorgan Chase, then buy $210 of the bond fund and $210 of the gold fund. Stocks go from 65% to 57%.
+6. Scroll to the receipt: $5,000 before, $4,996 after. Tax $4 (a flat 15% estimate), fees $0. House about 2 months later, retirement about 11 months later (these depend on today's date, so check them). The receipt also says neither goal is on time at $250 a month each. Say it out loud: "Playing it safer has a price, and we show it."
 7. Open one trade to see "Why this trade".
-8. Tap "Confirm changes". `/home` now shows $4,997.
+8. Tap "Confirm changes". `/home` now shows $4,996.
 
 **What this proves:** the numbers come from code, the cost of a safer plan is not hidden, and nothing happens without a confirm.
 
