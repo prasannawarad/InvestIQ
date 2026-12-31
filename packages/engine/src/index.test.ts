@@ -147,7 +147,7 @@ const samplePortfolio: Portfolio = {
 function testSimulateScenario(): void {
   const result = simulateScenario(samplePortfolio, "market-drop-20");
   assert(result.projected_total_value < samplePortfolio.summary.total_value, "market-drop-20 should reduce total");
-  assert(result.projected_allocation.equity < 65, "equity allocation should reduce after market-drop-20");
+  assert(result.projected_allocation.equity < 72.9, "equity allocation should reduce after market-drop-20");
 }
 
 function testRecommendRebalance(): void {

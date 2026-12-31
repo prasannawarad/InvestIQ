@@ -74,13 +74,19 @@ describe("describeRecommendation", () => {
       userProfile: demo.userProfile as UserProfile,
       marketContext: demo.marketContext as MarketContext,
     };
-    for (const source of ["drift", "scenario", "panic", "discover"] as const) {
+    for (const source of ["drift", "scenario", "panic"] as const) {
       const rec = recommendRebalance(portfolio, { equity: 45, debt: 32, gold: 13, cash: 10 }, source);
       const scenario = simulateScenario(portfolio, "market-drop-20");
       const text = describeRecommendation(rec, scenario);
       expect(text).toContain("Nothing changes until you confirm.");
       expect(bad(text, collectAllowedFigures(rec, scenario, context))).toEqual([]);
     }
+  });
+
+  it("says a withdrawal plan prepares cash and takes nothing out", () => {
+    const text = describeRecommendation(recommendation, { scenario: "withdraw-20-percent", projected_total_value: 4000 });
+    expect(text).toContain("about $4,000 would be left");
+    expect(text).toContain("does not take any money out");
   });
 
   it("is calm when there is nothing to do", () => {

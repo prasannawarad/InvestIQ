@@ -102,7 +102,7 @@ export const SpeakRequestSchema = z.object({
 export const RebalanceRequestSchema = z.object({
   portfolio: BoundedPortfolioSchema,
   goals: GoalsSchema.optional(),
-  source: z.enum(["drift", "scenario", "panic", "discover"]).default("drift"),
+  source: z.enum(["drift", "scenario", "panic"]).default("drift"),
   target: z.record(z.number()).optional(),
 });
 

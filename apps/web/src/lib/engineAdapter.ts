@@ -103,7 +103,7 @@ export function mapDashboardToPortfolio(data: SupabaseDashboardData): Portfolio 
   const sumHoldings = holdings.reduce((s, h) => s + Math.max(0, h.current_value), 0);
   const summaryTotal = toNumber(summary.total_value);
   /** Prefer sum of positions so Kuber, engine, and UI agree when `summary` JSON lags holdings. */
-  const total_value = sumHoldings > 0 ? Math.round(sumHoldings) : summaryTotal;
+  const total_value = sumHoldings > 0 ? Math.round(sumHoldings * 100) / 100 : summaryTotal;
 
   return {
     portfolio_id: data.portfolio.external_portfolio_id || data.portfolio.id,

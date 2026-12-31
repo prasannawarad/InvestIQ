@@ -7,9 +7,14 @@ import type {
   GoalImpact,
   RebalanceRecommendation,
 } from "@investiq/data";
+import { ASSET_CLASSES, PLAIN_NAMES, getStarterHolding, type AssetClass } from "./asset-classes";
+import { classCents, planTrades, toUsd, type RebalanceSource } from "./plan-trades";
 import { INVEST_UNIVERSE, type UniverseCandidate } from "./universe";
 
 export type { UniverseCandidate } from "./universe";
+export { getStarterHolding, type AssetClass, type StarterHolding } from "./asset-classes";
+export { FLAT_TAX_RATE, type RebalanceSource } from "./plan-trades";
+export { resolvePlanTarget } from "./plan-target";
 
 /** Resolve mock-universe meta for discovery commits (symbols from `generateMatches`). */
 export function getUniverseCandidateBySymbol(symbol: string): UniverseCandidate | undefined {
@@ -18,7 +23,7 @@ export function getUniverseCandidateBySymbol(symbol: string): UniverseCandidate 
 }
 
 // ---------------------------------------------------------------------------
-// Scenarios — Person 3 implements
+// Scenarios
 // ---------------------------------------------------------------------------
 
 export type ScenarioName =
@@ -37,11 +42,7 @@ export interface ScenarioResult {
   human_summary: string; // engine-generated one-liner; Kuber rephrases
 }
 
-const KNOWN_ASSET_CLASSES = ["equity", "debt", "gold", "cash"] as const;
-
-type KnownAssetClass = (typeof KNOWN_ASSET_CLASSES)[number];
-
-const EXPECTED_ANNUAL_RETURNS: Record<KnownAssetClass, number> = {
+const EXPECTED_ANNUAL_RETURNS: Record<AssetClass, number> = {
   equity: 0.08,
   debt: 0.06,
   gold: 0.04,
@@ -56,7 +57,7 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function normalizeAllocation(classValues: Record<KnownAssetClass, number>): Record<string, number> {
+function normalizeAllocation(classValues: Record<AssetClass, number>): Record<string, number> {
   const total = Object.values(classValues).reduce((sum, value) => sum + value, 0);
   if (total <= 0) {
     return { equity: 0, debt: 0, gold: 0, cash: 0 };
@@ -70,16 +71,15 @@ function normalizeAllocation(classValues: Record<KnownAssetClass, number>): Reco
   };
 }
 
-function getClassValues(portfolio: Portfolio): Record<KnownAssetClass, number> {
+/** Holdings are the truth. The saved percentages are only used when there are no holdings. */
+function getClassValues(portfolio: Portfolio): Record<AssetClass, number> {
+  const cents = classCents(portfolio.holdings);
+  if (Object.values(cents).some((value) => value > 0)) {
+    return { equity: toUsd(cents.equity), debt: toUsd(cents.debt), gold: toUsd(cents.gold), cash: toUsd(cents.cash) };
+  }
   const total = Number(portfolio.summary.total_value ?? 0);
-  const allocation = portfolio.allocation.by_asset_class as Record<string, number>;
-
-  return {
-    equity: (Number(allocation.equity ?? 0) / 100) * total,
-    debt: (Number(allocation.debt ?? 0) / 100) * total,
-    gold: (Number(allocation.gold ?? 0) / 100) * total,
-    cash: (Number(allocation.cash ?? 0) / 100) * total,
-  };
+  const share = (key: AssetClass) => (Number(portfolio.allocation.by_asset_class[key] ?? 0) / 100) * total;
+  return { equity: share("equity"), debt: share("debt"), gold: share("gold"), cash: share("cash") };
 }
 
 function monthsBetween(asOfIso: string, targetIso: string): number {
@@ -94,101 +94,9 @@ function monthsBetween(asOfIso: string, targetIso: string): number {
   return Math.max(0, result);
 }
 
-function holdingsForAssetClass(portfolio: Portfolio, assetClass: KnownAssetClass): Holding[] {
-  return portfolio.holdings
-    .filter((holding) => holding.asset_class === assetClass)
-    .sort((a, b) => {
-      if (b.current_value !== a.current_value) return b.current_value - a.current_value;
-      return a.symbol.localeCompare(b.symbol);
-    });
-}
-
-function fallbackHolding(assetClass: KnownAssetClass): { symbol: string; name: string } {
-  if (assetClass === "debt") return { symbol: "DEBT_BASKET", name: "Debt Allocation Basket" };
-  if (assetClass === "gold") return { symbol: "GOLD_BASKET", name: "Gold Allocation Basket" };
-  if (assetClass === "cash") return { symbol: "CASH_RESERVE", name: "Cash Reserve" };
-  return { symbol: "EQUITY_BASKET", name: "Equity Allocation Basket" };
-}
-
-/** Deterministic per portfolio so different users see different trade legs; same portfolio stays stable across reloads. */
-function portfolioShuffleSeed(portfolioId: string, salt: string): number {
-  let h = 2166136261;
-  const str = `${portfolioId}:${salt}`;
-  for (let i = 0; i < str.length; i += 1) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-type TradeTarget = { symbol: string; name: string; weight: number };
-
-function pickTradeTargets(
-  portfolio: Portfolio,
-  assetClass: KnownAssetClass,
-  source: RebalanceSource,
-  action: "buy" | "sell"
-): TradeTarget[] {
-  const holdings = holdingsForAssetClass(portfolio, assetClass);
-
-  if (holdings.length === 0) {
-    const fallback = fallbackHolding(assetClass);
-    return [{ ...fallback, weight: 1 }];
-  }
-
-  if (action === "sell" && assetClass === "equity") {
-    if (source === "scenario" && holdings.length >= 3) {
-      return [
-        { symbol: holdings[1].symbol, name: holdings[1].name, weight: 0.55 },
-        { symbol: holdings[2].symbol, name: holdings[2].name, weight: 0.45 },
-      ];
-    }
-    if (source === "panic" && holdings.length >= 4) {
-      return [
-        { symbol: holdings[3].symbol, name: holdings[3].name, weight: 0.5 },
-        { symbol: holdings[0].symbol, name: holdings[0].name, weight: 0.5 },
-      ];
-    }
-  }
-
-  const seed = portfolioShuffleSeed(portfolio.portfolio_id, `${assetClass}-${action}`);
-  const idx = holdings.length <= 1 ? 0 : seed % holdings.length;
-  return [{ symbol: holdings[idx].symbol, name: holdings[idx].name, weight: 1 }];
-}
-
-function splitTradeAmount(totalAmount: number, targets: TradeTarget[]): Array<{ symbol: string; name: string; amount: number }> {
-  if (targets.length === 0 || totalAmount <= 0) return [];
-  const weightTotal = targets.reduce((sum, target) => sum + target.weight, 0);
-  if (weightTotal <= 0) return [];
-
-  const legs: Array<{ symbol: string; name: string; amount: number }> = [];
-  let remaining = round2(totalAmount);
-
-  for (let i = 0; i < targets.length; i += 1) {
-    const target = targets[i];
-    const isLast = i === targets.length - 1;
-    const amount = isLast ? remaining : round2((totalAmount * target.weight) / weightTotal);
-    const normalized = Math.max(0, amount);
-    remaining = round2(remaining - normalized);
-    if (normalized > 0) {
-      legs.push({ symbol: target.symbol, name: target.name, amount: normalized });
-    }
-  }
-
-  return legs;
-}
-
-const PLAIN_NAMES: Record<KnownAssetClass, string> = { equity: "stocks", debt: "bonds", gold: "gold", cash: "cash" };
-
-function tradeAssetClass(symbol: string, portfolio: Portfolio): KnownAssetClass {
+function tradeAssetClass(symbol: string, portfolio: Portfolio): AssetClass {
   const holding = portfolio.holdings.find((item) => item.symbol === symbol);
-  if (!holding) {
-    if (symbol.includes("DEBT")) return "debt";
-    if (symbol.includes("GOLD")) return "gold";
-    if (symbol.includes("CASH")) return "cash";
-    return "equity";
-  }
-  return holding.asset_class as KnownAssetClass;
+  return holding?.asset_class ?? getStarterHolding(symbol)?.asset_class ?? "equity";
 }
 
 function buildGoalList(portfolio: Portfolio): Goal[] {
@@ -270,158 +178,41 @@ export function simulateScenario(
 }
 
 // ---------------------------------------------------------------------------
-// Rebalance — Person 3 implements
+// Rebalance
 // ---------------------------------------------------------------------------
 
-export type RebalanceSource = "drift" | "scenario" | "panic" | "discover";
-
+/** Suggests trades that close part of the gap to `target`. See `plan-trades.ts` for the rules. */
 export function recommendRebalance(
   portfolio: Portfolio,
   target: Record<string, number>,
   source: RebalanceSource
 ): RebalanceRecommendation {
-  const total = Number(portfolio.summary.total_value ?? 0);
-  const current = portfolio.allocation.by_asset_class as Record<string, number>;
-  const baseValues = getClassValues(portfolio);
-  const threshold = source === "panic" ? 3 : 5;
-  const adjustment = source === "panic" ? 0.6 : source === "scenario" ? 0.85 : 1;
-  const minTradePct = source === "scenario" ? 0.08 : source === "panic" ? 0.04 : 0.06;
-  const classes: KnownAssetClass[] = [...KNOWN_ASSET_CLASSES];
-  const trades: Trade[] = [];
-
-  if (source === "discover") {
-    const budget = Math.max(100, round2(total * 0.03));
-    const underweights = classes
-      .map((assetClass) => ({
-        assetClass,
-        gap: Math.max(0, Number(target[assetClass] ?? 0) - Number(current[assetClass] ?? 0)),
-      }))
-      .filter((item) => item.gap > 0);
-
-    const bucket = underweights.length > 0 ? underweights : [{ assetClass: "equity" as const, gap: 1 }];
-    const gapTotal = bucket.reduce((sum, item) => sum + item.gap, 0);
-
-    for (const item of bucket) {
-      const amount = round2((budget * item.gap) / gapTotal);
-      if (amount <= 0) continue;
-      const firstTarget = pickTradeTargets(portfolio, item.assetClass, source, "buy")[0];
-      trades.push({
-        action: "buy",
-        symbol: firstTarget.symbol,
-        name: firstTarget.name,
-        amount_usd: amount,
-        reason: `You have less in ${PLAIN_NAMES[item.assetClass]} than your plan, so new money goes there and nothing is sold.`,
-      });
-    }
-  } else {
-    const sellPlan: { assetClass: KnownAssetClass; amount: number }[] = [];
-    const buyPlan: { assetClass: KnownAssetClass; amount: number }[] = [];
-
-    for (const assetClass of classes) {
-      const drift = Number(current[assetClass] ?? 0) - Number(target[assetClass] ?? 0);
-      if (drift >= threshold) {
-        const rawAmount = total * ((drift - threshold + 1) / 100) * adjustment;
-        const floorAmount = total * minTradePct;
-        const amount = round2(Math.max(rawAmount, floorAmount));
-        if (amount > 0) sellPlan.push({ assetClass, amount });
-      } else if (drift <= -threshold) {
-        const rawAmount = total * ((Math.abs(drift) - threshold + 1) / 100) * adjustment;
-        const floorAmount = total * minTradePct;
-        const amount = round2(Math.max(rawAmount, floorAmount));
-        if (amount > 0) buyPlan.push({ assetClass, amount });
-      }
-    }
-
-    const totalSells = sellPlan.reduce((sum, item) => sum + item.amount, 0);
-    const totalBuys = buyPlan.reduce((sum, item) => sum + item.amount, 0);
-    const buyScale = totalBuys <= 0 || totalSells <= 0 ? 0 : Math.min(1, totalSells / totalBuys);
-
-    for (const item of sellPlan) {
-      const targets = pickTradeTargets(portfolio, item.assetClass, source, "sell");
-      const legs = splitTradeAmount(round2(item.amount), targets);
-      for (const leg of legs) {
-        trades.push({
-          action: "sell",
-          symbol: leg.symbol,
-          name: leg.name,
-          amount_usd: leg.amount,
-          reason: source === "panic"
-            ? `A small step back from ${PLAIN_NAMES[item.assetClass]}, so a further fall would hurt less.`
-            : `You have more in ${PLAIN_NAMES[item.assetClass]} than this plan calls for. Selling a little brings it closer.`,
-        });
-      }
-    }
-
-    for (const item of buyPlan) {
-      const amount = round2(item.amount * buyScale);
-      if (amount <= 0) continue;
-      const targets = pickTradeTargets(portfolio, item.assetClass, source, "buy");
-      const legs = splitTradeAmount(amount, targets);
-      for (const leg of legs) {
-        trades.push({
-          action: "buy",
-          symbol: leg.symbol,
-          name: leg.name,
-          amount_usd: leg.amount,
-          reason:
-            source === "scenario"
-              ? `More in ${PLAIN_NAMES[item.assetClass]} would help cushion you if this happened.`
-              : `You have less in ${PLAIN_NAMES[item.assetClass]} than your plan calls for. Buying a little brings it closer.`,
-        });
-      }
-    }
-  }
-
-  const nextValues = { ...baseValues };
-  let taxCost = 0;
-
+  const { trades, taxCents } = planTrades(portfolio, target, source);
+  const before = getClassValues(portfolio);
+  const after = { ...before };
   for (const trade of trades) {
-    const assetClass = tradeAssetClass(trade.symbol, portfolio);
-    if (trade.action === "sell") {
-      nextValues[assetClass] = Math.max(0, nextValues[assetClass] - trade.amount_usd);
-
-      const holding = portfolio.holdings.find((item) => item.symbol === trade.symbol);
-      const metadata = (holding as unknown as { metadata?: { purchase_date?: string } })?.metadata;
-      const purchaseDate = metadata?.purchase_date ? new Date(metadata.purchase_date) : null;
-      const isLongTerm =
-        purchaseDate != null && !Number.isNaN(purchaseDate.getTime()) && Date.now() - purchaseDate.getTime() >= 365 * 24 * 60 * 60 * 1000;
-      const gainPct = clamp(Number(holding?.unrealized_pnl_percent ?? 0) / 100, 0, 1);
-      if (isLongTerm) {
-        taxCost += trade.amount_usd * gainPct * 0.1;
-      }
-    } else {
-      nextValues[assetClass] += trade.amount_usd;
-    }
+    after[tradeAssetClass(trade.symbol, portfolio)] += trade.action === "sell" ? -trade.amount_usd : trade.amount_usd;
   }
-
-  const goalImpacts = computeGoalImpact(portfolio, trades, buildGoalList(portfolio));
 
   return {
     source,
     trades,
-    before_allocation: {
-      equity: round2(Number(current.equity ?? 0)),
-      debt: round2(Number(current.debt ?? 0)),
-      gold: round2(Number(current.gold ?? 0)),
-      cash: round2(Number(current.cash ?? 0)),
-    },
-    after_allocation: normalizeAllocation(nextValues),
-    tax_cost_usd: round2(taxCost),
+    before_allocation: normalizeAllocation(before),
+    after_allocation: normalizeAllocation(after),
+    tax_cost_usd: toUsd(taxCents),
     fees_usd: 0,
-    goal_impacts: goalImpacts,
+    goal_impacts: computeGoalImpact(portfolio, trades, buildGoalList(portfolio)),
     rationale_summary:
       source === "panic"
-        ? "Smaller defensive moves to improve resilience while avoiding over-trading."
+        ? "A few careful moves toward a steadier mix."
         : source === "scenario"
-          ? "Rebalance after stress scenario by trimming drifts and restoring core allocation."
-          : source === "discover"
-            ? "Deploy only new money into underweight buckets; no forced sells."
-            : "Routine drift rebalance to realign with target risk.",
+          ? "Moves that would leave the portfolio better prepared if this happened."
+          : "Brings the mix back to the long-term plan.",
   };
 }
 
 // ---------------------------------------------------------------------------
-// Fit score — Person 3 implements
+// Fit score
 // ---------------------------------------------------------------------------
 
 function fitParts(holding: Holding, userProfile: UserProfile) {
@@ -550,14 +341,14 @@ export function computePortfolioHealth(
   const current = portfolio.allocation.by_asset_class as Record<string, number>;
   const target = portfolio.allocation.target_allocation as Record<string, number>;
   let totalDrift = 0;
-  for (const ac of KNOWN_ASSET_CLASSES) {
+  for (const ac of ASSET_CLASSES) {
     const c = Number(current[ac] ?? 0);
     const t = Number(target[ac] ?? 0);
     totalDrift += Math.abs(c - t);
   }
   const allocationFit = clamp(100 - totalDrift * 2, 0, 100);
 
-  const meaningful = KNOWN_ASSET_CLASSES.filter(
+  const meaningful = ASSET_CLASSES.filter(
     (ac) => Number(current[ac] ?? 0) >= 5,
   ).length;
   const diversification =
@@ -583,7 +374,7 @@ export function computePortfolioHealth(
 }
 
 // ---------------------------------------------------------------------------
-// Goal impact — Person 3 implements
+// Goal impact
 // ---------------------------------------------------------------------------
 
 export function computeGoalImpact(
@@ -732,7 +523,7 @@ export function generateMatches(
   }, {});
 
   const effectiveRisk = filters.risk || userProfile.risk_profile.risk_tolerance;
-  const underweights = KNOWN_ASSET_CLASSES.reduce<Record<string, number>>((acc, key) => {
+  const underweights = ASSET_CLASSES.reduce<Record<string, number>>((acc, key) => {
     acc[key] = Math.max(0, Number(targetAllocation[key] ?? 0) - Number(currentAllocation[key] ?? 0));
     return acc;
   }, {});

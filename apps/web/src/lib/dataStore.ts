@@ -54,6 +54,7 @@ export const supabaseStore: DataStore = {
           .from("holdings")
           .update({
             quantity: h.quantity,
+            avg_buy_price: h.avg_buy_price,
             current_value: h.current_value,
             unrealized_pnl: h.unrealized_pnl,
             unrealized_pnl_percent: h.unrealized_pnl_percent,

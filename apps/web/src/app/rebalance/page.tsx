@@ -9,7 +9,7 @@ import { colors, radii, typography } from "@investiq/ui/tokens";
 import { investiqCardStyle, investiqFilterChipStyle, investiqTabStyle } from "../../lib/investiqUi";
 import { InvestiqButton } from "../components/investiq/InvestiqButton";
 import type { RebalanceRecommendation } from "@investiq/data";
-import type { RebalanceSource, ScenarioName, ScenarioResult } from "@investiq/engine";
+import { resolvePlanTarget, type RebalanceSource, type ScenarioName, type ScenarioResult } from "@investiq/engine";
 import { useAuth } from "../components/auth/AuthProvider";
 import { applyRebalanceCommit } from "../../lib/applyRebalanceCommit";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../lib/engineAdapter";
@@ -100,26 +100,6 @@ function scenarioFromQuery(raw: string | null): ScenarioName | null {
   }
 }
 
-function resolveTargetAllocation(
-  mode: Mode,
-  scenario: ScenarioName,
-  base: Record<string, number>
-): Record<string, number> {
-  if (mode === "Panic") {
-    return { equity: 50, debt: 30, gold: 5, cash: 15 };
-  }
-
-  if (mode === "Scenario") {
-    if (scenario === "market-drop-20") return { equity: 55, debt: 30, gold: 10, cash: 5 };
-    if (scenario === "market-drop-30") return { equity: 45, debt: 32, gold: 13, cash: 10 };
-    if (scenario === "inflation-stays-high") return { equity: 52, debt: 23, gold: 20, cash: 5 };
-    if (scenario === "withdraw-20-percent") return { equity: 50, debt: 28, gold: 7, cash: 15 };
-    return { equity: 40, debt: 30, gold: 5, cash: 25 };
-  }
-
-  return base;
-}
-
 function RebalancePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -127,12 +107,6 @@ function RebalancePageContent() {
   const dashboardRef = useRef<SupabaseDashboardData | null>(null);
   const recommendationRef = useRef<RebalanceRecommendation | null>(null);
   const scenarioRef = useRef<ScenarioResult | null>(null);
-  const targetAllocationRef = useRef<Record<string, number>>({
-    equity: 0,
-    debt: 0,
-    gold: 0,
-    cash: 0,
-  });
 
   const [mode, setMode] = useState<Mode>("Drift");
   const [selectedScenario, setSelectedScenario] = useState<ScenarioName>("market-drop-20");
@@ -186,7 +160,7 @@ function RebalancePageContent() {
         const source = sourceFromMode(mode);
 
         const baseTarget = portfolio.allocation.target_allocation as Record<string, number>;
-        const targetAllocation = resolveTargetAllocation(mode, selectedScenario, baseTarget);
+        const targetAllocation = resolvePlanTarget(source, selectedScenario, baseTarget);
 
         const rebalanceResponse = await fetch("/api/engine/rebalance", {
           method: "POST",
@@ -253,7 +227,6 @@ function RebalancePageContent() {
           dashboardRef.current = data;
           recommendationRef.current = recommendation;
           scenarioRef.current = scenario;
-          targetAllocationRef.current = targetAllocation;
           setModel(nextModel);
           setError(null);
           setCommitError(null);
@@ -313,7 +286,6 @@ function RebalancePageContent() {
       await applyRebalanceCommit(
         dashboardRef.current,
         recommendationRef.current,
-        mode === "Drift" ? null : targetAllocationRef.current
       );
       toast.success("Trades saved", {
         description: "Your portfolio is updated. Heading home…",
@@ -429,10 +401,11 @@ function RebalancePageContent() {
             </button>
             ) : null}
           </div>
-          {mode === "Scenario" && model.scenarioProjectedTotal != null && model.scenarioName ? (
-            <div className="mt-4 text-sm" style={{ color: colors.textMuted }}>
-              The plan below starts from your portfolio today and gets you better prepared.
-            </div>
+          {mode !== "Drift" ? (
+            <p className="mt-4 text-sm" style={{ color: colors.textMuted }}>
+              The plan below starts from your portfolio today. Your long-term plan stays the same, so Rebalance may
+              suggest moving back later.
+            </p>
           ) : null}
         </section>
 

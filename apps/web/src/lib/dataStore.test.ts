@@ -47,15 +47,15 @@ describe("demo storage", () => {
     const rec = recommendRebalance(portfolio, target, "panic");
     expect(rec.trades.length).toBeGreaterThan(0);
 
-    await applyRebalanceCommit(before, rec, target);
+    await applyRebalanceCommit(before, rec);
 
     const after = await load();
     const sum = after.holdings.reduce((s, h) => s + h.current_value, 0);
     expect(after.portfolio.summary.total_value).toBeCloseTo(sum, 2);
     expect(after.holdings.reduce((s, h) => s + h.weight_in_portfolio, 0)).toBeCloseTo(100, 0);
-    expect(after.portfolio.allocation.target_allocation).toEqual(target);
+    expect(after.portfolio.allocation.target_allocation).toEqual(before.portfolio.allocation.target_allocation);
     expect(after.holdings).not.toEqual(before.holdings);
-    expect(sum).toBeCloseTo(5000 - rec.tax_cost_usd, 0);
+    expect(sum).toBeCloseTo(5000 - rec.tax_cost_usd, 2);
   });
 
   it("keeps discovery buys and adds to a position bought twice", async () => {

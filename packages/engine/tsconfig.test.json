@@ -9,5 +9,5 @@
     "declaration": false,
     "incremental": false
   },
-  "include": ["src/index.ts", "src/universe.ts", "src/index.test.ts"]
+  "include": ["src/**/*"]
 }

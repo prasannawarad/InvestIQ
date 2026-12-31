@@ -51,7 +51,7 @@ describe("supabaseStore", () => {
     const updates = calls.filter((c) => c.table === "holdings" && c.op === "update");
     expect(updates).toHaveLength(13);
     expect(Object.keys(updates[0].payload as object).sort()).toEqual([
-      "current_value", "quantity", "unrealized_pnl", "unrealized_pnl_percent", "updated_at", "weight_in_portfolio",
+      "avg_buy_price", "current_value", "quantity", "unrealized_pnl", "unrealized_pnl_percent", "updated_at", "weight_in_portfolio",
     ]);
     expect(calls.filter((c) => c.op === "insert")).toHaveLength(1);
     expect(calls.filter((c) => c.op !== "insert").every((c) => c.filters.some(([k]) => k === "user_id"))).toBe(true);

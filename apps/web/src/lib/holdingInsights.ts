@@ -67,7 +67,7 @@ export function goalText(holding: HoldingRow, portfolio: Portfolio, profile: Use
     portfolio,
     [
       { ...trade, action: "sell", symbol: holding.symbol },
-      { ...trade, action: "buy", symbol: "CASH" },
+      { ...trade, action: "buy", symbol: "CASH_RESERVE" },
     ],
     profile.goals,
   );

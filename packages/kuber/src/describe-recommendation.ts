@@ -10,6 +10,9 @@ function joinList(items: string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+/** What-ifs where the plan prepares cash for a later withdrawal. */
+const BUILDS_CASH = ["withdraw-20-percent", "lose-job-need-emergency"];
+
 function goalSentence(goals: RebalanceRecommendation["goal_impacts"]): string {
   if (goals.length === 0) return "";
   const moved = goals.filter((g) => g.delta_months !== 0);
@@ -24,7 +27,14 @@ function goalSentence(goals: RebalanceRecommendation["goal_impacts"]): string {
 /** Plain-language summary written by code from the engine result. Used whenever the model cannot narrate. */
 export function describeRecommendation(rec: RebalanceRecommendation, scenario?: ScenarioSummary): string {
   const lines: string[] = [];
-  if (scenario) lines.push(`If this happened, your portfolio would be worth about ${usd(scenario.projected_total_value)}.`);
+  if (scenario) {
+    const worth = usd(scenario.projected_total_value);
+    lines.push(
+      scenario.scenario === "withdraw-20-percent"
+        ? `If you took out 20%, about ${worth} would be left.`
+        : `If this happened, your portfolio would be worth about ${worth}.`,
+    );
+  }
 
   if (rec.trades.length === 0) {
     lines.push("Your mix is close to your plan, so there is nothing to change right now.");
@@ -32,6 +42,9 @@ export function describeRecommendation(rec: RebalanceRecommendation, scenario?: 
   }
 
   if (rec.source === "panic") lines.push("These are small moves toward a steadier mix.");
+  if (scenario && BUILDS_CASH.includes(scenario.scenario)) {
+    lines.push("This plan gets cash ready first. It does not take any money out.");
+  }
   lines.push(`The suggestion is to ${joinList(rec.trades.map((t) => `${t.action} ${usd(t.amount_usd)} of ${t.name}`))}.`);
 
   const shift = Object.keys(CLASS_NAMES)

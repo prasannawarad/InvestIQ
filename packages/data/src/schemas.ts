@@ -134,7 +134,7 @@ export const GoalImpactSchema = z.object({
 });
 
 export const RebalanceRecommendationSchema = z.object({
-  source: z.enum(["scenario", "drift", "discover", "panic"]),
+  source: z.enum(["scenario", "drift", "panic"]),
   scenario_name: z.string().optional(),
   trades: z.array(TradeSchema),
   before_allocation: z.record(z.number()),
