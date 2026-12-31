@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, Suspense, useEffect, useState } from "react";
 import { ChevronDown, Volume2 } from "lucide-react";
 import { Pie, PieChart, Cell, ResponsiveContainer, Legend } from "recharts";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { colors, radii, typography } from "@investiq/ui/tokens";
 import { investiqCardStyle, investiqFilterChipStyle, investiqTabStyle } from "../../lib/investiqUi";
 import { InvestiqButton } from "../components/investiq/InvestiqButton";
 import type { RebalanceRecommendation } from "@investiq/data";
-import type { RebalanceSource, ScenarioName, ScenarioResult } from "@investiq/engine";
+import { resolvePlanTarget, type RebalanceSource, type ScenarioName, type ScenarioResult } from "@investiq/engine";
 import { useAuth } from "../components/auth/AuthProvider";
 import { applyRebalanceCommit } from "../../lib/applyRebalanceCommit";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../lib/engineAdapter";
@@ -17,39 +17,37 @@ import type { SupabaseDashboardData } from "../../lib/supabaseData";
 import { supabase } from "../../lib/supabase";
 import { getDashboardData } from "../../lib/supabaseData";
 import { KuberOrb } from "../components/investiq/KuberOrb";
-import { ScenarioLiveSlider } from "../components/investiq/ScenarioLiveSlider";
+import { describeRecommendation } from "@investiq/kuber";
+import { streamNarration } from "../../lib/kuberClient";
+import { assumptionText, paceText, shiftText } from "../../lib/goalPace";
+import { formatUsd } from "../../lib/format";
 import { useKuberVoice } from "../../lib/useKuberVoice";
+import { NoRealTrades } from "../components/DemoNotice";
+import { TryDemoButton } from "../components/TryDemoButton";
+import { PortfolioChangedError, userMessage } from "../../lib/userError";
 
 type Mode = "Drift" | "Scenario" | "Panic";
 
 type Slice = { name: string; value: number; color: string };
 
+/** A plan and everything it was made from, so Confirm can never save one plan with another plan's data. */
 type RebalanceModel = {
+  key: string;
+  data: SupabaseDashboardData;
+  recommendation: RebalanceRecommendation;
+  scenario: ScenarioResult | null;
   totalBefore: number;
   totalAfter: number;
-  currentEquity: number;
-  currentDebt: number;
-  targetEquity: number;
-  targetDebt: number;
   beforeData: Slice[];
   afterData: Slice[];
   trades: RebalanceRecommendation["trades"];
   goalImpacts: RebalanceRecommendation["goal_impacts"];
+  monthlySavings: number;
   taxCost: number;
   fees: number;
-  scenarioName?: ScenarioName;
-  scenarioSummary?: string;
-  scenarioProjectedTotal?: number;
-  rationaleSummary: string;
+  /** Plain summary written by code. Shown until, or instead of, the live narration. */
+  engineSummary: string;
 };
-
-function toCurrency(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
 
 function sourceFromMode(mode: Mode): RebalanceSource {
   if (mode === "Panic") return "panic";
@@ -62,8 +60,8 @@ function allocationPieData(
   totalValue: number
 ): Slice[] {
   const items: Array<{ key: string; label: string; color: string }> = [
-    { key: "equity", label: "Equity", color: colors.accent },
-    { key: "debt", label: "Debt", color: colors.green },
+    { key: "equity", label: "Stocks", color: colors.accent },
+    { key: "debt", label: "Bonds", color: colors.green },
     { key: "gold", label: "Gold", color: colors.amber },
     { key: "cash", label: "Cash", color: colors.textMuted },
   ];
@@ -76,29 +74,12 @@ function allocationPieData(
 }
 
 const scenarioOptions: Array<{ key: ScenarioName; label: string }> = [
-  { key: "market-drop-20", label: "Market drop 20%" },
-  { key: "market-drop-30", label: "Market drop 30%" },
-  { key: "inflation-stays-high", label: "Inflation stays high" },
-  { key: "withdraw-20-percent", label: "Withdraw 20%" },
-  { key: "lose-job-need-emergency", label: "Job loss emergency" },
+  { key: "market-drop-20", label: "What if markets drop 20%?" },
+  { key: "market-drop-30", label: "What if markets drop 30%?" },
+  { key: "inflation-stays-high", label: "What if inflation stays high?" },
+  { key: "withdraw-20-percent", label: "What if I take out 20%?" },
+  { key: "lose-job-need-emergency", label: "What if I lose my job?" },
 ];
-
-const scenarioStepOrder = scenarioOptions.map((o) => o.key);
-
-function scenarioCushionPreviewUsd(total: number, scenario: ScenarioName): number {
-  const f: Partial<Record<ScenarioName, number>> = {
-    "market-drop-20": 0.041,
-    "market-drop-30": 0.056,
-    "inflation-stays-high": 0.048,
-    "withdraw-20-percent": 0.062,
-    "lose-job-need-emergency": 0.071,
-  };
-  return Math.round(total * (f[scenario] ?? 0.045));
-}
-
-function scenarioLabel(name: ScenarioName): string {
-  return scenarioOptions.find((option) => option.key === name)?.label ?? name;
-}
 
 function isScenarioName(value: string): value is ScenarioName {
   return scenarioOptions.some((option) => option.key === value);
@@ -115,48 +96,24 @@ function scenarioFromQuery(raw: string | null): ScenarioName | null {
   }
 }
 
-function resolveTargetAllocation(
-  mode: Mode,
-  scenario: ScenarioName,
-  base: Record<string, number>
-): Record<string, number> {
-  if (mode === "Panic") {
-    return { equity: 50, debt: 30, gold: 5, cash: 15 };
-  }
-
-  if (mode === "Scenario") {
-    if (scenario === "market-drop-20") return { equity: 55, debt: 30, gold: 10, cash: 5 };
-    if (scenario === "market-drop-30") return { equity: 45, debt: 32, gold: 13, cash: 10 };
-    if (scenario === "inflation-stays-high") return { equity: 52, debt: 23, gold: 20, cash: 5 };
-    if (scenario === "withdraw-20-percent") return { equity: 50, debt: 28, gold: 7, cash: 15 };
-    return { equity: 40, debt: 30, gold: 5, cash: 25 };
-  }
-
-  return base;
-}
-
 function RebalancePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const dashboardRef = useRef<SupabaseDashboardData | null>(null);
-  const recommendationRef = useRef<RebalanceRecommendation | null>(null);
-  const targetAllocationRef = useRef<Record<string, number>>({
-    equity: 0,
-    debt: 0,
-    gold: 0,
-    cash: 0,
-  });
-
   const [mode, setMode] = useState<Mode>("Drift");
   const [selectedScenario, setSelectedScenario] = useState<ScenarioName>("market-drop-20");
   const [expanded, setExpanded] = useState<number | null>(null);
-  const [model, setModel] = useState<RebalanceModel | null>(null);
+  const [latest, setModel] = useState<RebalanceModel | null>(null);
+  /** Goes up when the saved portfolio changed and the plan must be worked out again. */
+  const [attempt, setAttempt] = useState(0);
+  const planKey = `${mode}:${mode === "Scenario" ? selectedScenario : ""}:${attempt}`;
+  /** Null while another choice is still loading, so an old plan cannot be read or confirmed. */
+  const model = latest?.key === planKey ? latest : null;
   const [error, setError] = useState<string | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
-  const [groqNarration, setGroqNarration] = useState<string | null>(null);
-  const { isSpeaking, speak: speakNarration, stop: stopNarration } = useKuberVoice();
+  const [liveNarration, setLiveNarration] = useState<string | null>(null);
+  const { voiceEnabled, isSpeaking, speak: speakNarration, stop: stopNarration } = useKuberVoice();
 
   useEffect(() => {
     if (!searchParams.has("source") && !searchParams.has("name")) return;
@@ -200,7 +157,7 @@ function RebalancePageContent() {
         const source = sourceFromMode(mode);
 
         const baseTarget = portfolio.allocation.target_allocation as Record<string, number>;
-        const targetAllocation = resolveTargetAllocation(mode, selectedScenario, baseTarget);
+        const targetAllocation = resolvePlanTarget(source, selectedScenario, baseTarget);
 
         const rebalanceResponse = await fetch("/api/engine/rebalance", {
           method: "POST",
@@ -209,6 +166,8 @@ function RebalancePageContent() {
             portfolio,
             source,
             target: targetAllocation,
+            goals: userProfile.goals,
+            monthly_savings: userProfile.financial_context.monthly_savings_capacity,
           }),
         });
 
@@ -226,7 +185,6 @@ function RebalancePageContent() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               portfolio,
-              goals: userProfile.goals,
               scenario: selectedScenario,
             }),
           });
@@ -238,42 +196,33 @@ function RebalancePageContent() {
         }
 
         const beforeTotal = Number(portfolio.summary.total_value ?? 0);
-        const netTradeDelta = recommendation.trades.reduce(
-          (sum, trade) => sum + (trade.action === "buy" ? trade.amount_usd : -trade.amount_usd),
-          0
-        );
-        const afterTotal = Math.max(0, beforeTotal + netTradeDelta - recommendation.tax_cost_usd - recommendation.fees_usd);
+        // Every dollar sold is bought again, except tax and fees. planRebalance checks the same sum on save.
+        const afterTotal = beforeTotal - recommendation.tax_cost_usd - recommendation.fees_usd;
 
         const nextModel: RebalanceModel = {
+          key: planKey,
+          data,
+          recommendation,
+          scenario,
           totalBefore: beforeTotal,
           totalAfter: afterTotal,
-          currentEquity: Number(recommendation.before_allocation.equity ?? 0),
-          currentDebt: Number(recommendation.before_allocation.debt ?? 0),
-          targetEquity: Number(targetAllocation.equity ?? 0),
-          targetDebt: Number(targetAllocation.debt ?? 0),
           beforeData: allocationPieData(recommendation.before_allocation, beforeTotal),
           afterData: allocationPieData(recommendation.after_allocation, afterTotal),
           trades: recommendation.trades,
           goalImpacts: recommendation.goal_impacts,
+          monthlySavings: userProfile.financial_context.monthly_savings_capacity,
           taxCost: recommendation.tax_cost_usd,
           fees: recommendation.fees_usd,
-          scenarioName: mode === "Scenario" ? selectedScenario : undefined,
-          scenarioSummary: scenario?.human_summary,
-          scenarioProjectedTotal: scenario?.projected_total_value,
-          rationaleSummary: recommendation.rationale_summary,
+          engineSummary: describeRecommendation(recommendation, scenario ?? undefined),
         };
 
         if (mounted) {
-          dashboardRef.current = data;
-          recommendationRef.current = recommendation;
-          targetAllocationRef.current = targetAllocation;
           setModel(nextModel);
           setError(null);
-          setCommitError(null);
         }
-      } catch (err) {
+      } catch {
         if (mounted) {
-          setError(err instanceof Error ? err.message : "Failed to load rebalance model");
+          setError("We could not work out a plan. Please refresh the page.");
           setModel(null);
         }
       }
@@ -283,92 +232,56 @@ function RebalancePageContent() {
     return () => {
       mounted = false;
     };
-  }, [user?.id, mode, selectedScenario]);
+  }, [user?.id, mode, selectedScenario, planKey]);
 
-  /** Person 2: Groq re-phrases deterministic engine recommendation (portfolio context from cookies). */
+  /** Kuber rewords the engine result. Prepared replies are ignored, because the engine summary is already on screen. */
   useEffect(() => {
-    let cancelled = false;
+    if (!model) return;
+    const abort = new AbortController();
 
-    async function narrateFromApi() {
-      const rec = recommendationRef.current;
-      if (!model || !user?.id || !rec) {
-        setGroqNarration(null);
-        return;
-      }
-      setGroqNarration(null);
-      try {
-        const response = await fetch("/api/kuber/narrate", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify({ recommendation: rec }),
-        });
-        const payload = (await response.json()) as { message?: string };
-        if (!cancelled && typeof payload.message === "string" && payload.message.trim()) {
-          setGroqNarration(payload.message.trim());
-        }
-      } catch {
-        if (!cancelled) setGroqNarration(null);
-      }
-    }
+    streamNarration(
+      { recommendation: model.recommendation, scenario: model.scenario ?? undefined },
+      (reply) => {
+        if (!abort.signal.aborted) setLiveNarration(reply.fallback ? null : reply.text);
+      },
+      abort.signal,
+    ).catch(() => {
+      if (!abort.signal.aborted) setLiveNarration(null);
+    });
 
-    void narrateFromApi();
     return () => {
-      cancelled = true;
+      abort.abort();
+      setLiveNarration(null);
     };
-  }, [model, mode, selectedScenario, user?.id]);
+  }, [model]);
 
-  const narration = useMemo(() => {
-    if (!model) return "Loading recommendation...";
-    if (mode === "Scenario" && model.scenarioSummary) {
-      return `${model.scenarioSummary} ${model.rationaleSummary}`;
-    }
-    if (mode === "Panic") {
-      return `You are in panic mode. We keep moves smaller: from ${model.currentEquity}/${model.currentDebt} toward ${model.targetEquity}/${model.targetDebt}, prioritizing stability over aggressive shifts.`;
-    }
-    return `Your portfolio drifted from ${model.targetEquity}/${model.targetDebt} to ${model.currentEquity}/${model.currentDebt} stocks-to-debt. ${model.rationaleSummary}`;
-  }, [mode, model]);
-
-  const narrationDisplay = groqNarration?.trim() ? groqNarration : narration;
+  const narrationDisplay = liveNarration ?? model?.engineSummary ?? "";
 
   const hasTrades = (model?.trades.length ?? 0) > 0;
 
   async function handleConfirmChanges() {
-    if (
-      !(model?.trades.length ?? 0) ||
-      !dashboardRef.current ||
-      !recommendationRef.current ||
-      !user?.id
-    ) {
-      return;
-    }
+    if (!model || !hasTrades || committing) return;
     setCommitting(true);
     setCommitError(null);
     try {
-      await applyRebalanceCommit(
-        dashboardRef.current,
-        recommendationRef.current,
-        mode === "Drift" ? null : targetAllocationRef.current
-      );
+      await applyRebalanceCommit(model.data, model.recommendation);
       toast.success("Trades saved", {
-        description: "Kuber updated your portfolio in Supabase. Heading home…",
+        description: "Your portfolio is updated. Heading home…",
       });
-      setTimeout(() => router.push("/home"), 560);
+      router.push("/home"); // stay disabled: this plan is used up
     } catch (err) {
-      setCommitError(err instanceof Error ? err.message : "Failed to save portfolio");
-    } finally {
       setCommitting(false);
+      if (err instanceof PortfolioChangedError) setAttempt((n) => n + 1);
+      setCommitError(userMessage(err, "Could not save your changes. Please try again."));
     }
   }
 
-  if (!model) {
-    return (
-      <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
-        <p style={{ color: error ? colors.coral : colors.textMuted }}>
-          {error ?? "Loading rebalance data..."}
-        </p>
-      </main>
-    );
+  function choose(nextMode: Mode, scenario = selectedScenario) {
+    setExpanded(null);
+    setError(null);
+    setCommitError(null);
+    setMode(nextMode);
+    setSelectedScenario(scenario);
   }
 
   return (
@@ -378,19 +291,17 @@ function RebalancePageContent() {
           <h1 className="mb-6 text-4xl" style={{ color: colors.text, fontFamily: typography.serif }}>
             Rebalance
           </h1>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             {(["Drift", "Scenario", "Panic"] as const).map((item) => (
               <button
                 key={item}
                 type="button"
-                onClick={() => {
-                  setExpanded(null);
-                  setMode(item);
-                }}
+                disabled={committing}
+                onClick={() => choose(item)}
+                aria-pressed={mode === item}
                 style={investiqTabStyle(mode === item)}
               >
                 {item}
-                {item === "Scenario" ? <ChevronDown className="ml-1 inline h-4 w-4 align-middle" /> : null}
               </button>
             ))}
           </div>
@@ -400,10 +311,9 @@ function RebalancePageContent() {
                 <button
                   key={option.key}
                   type="button"
-                  onClick={() => {
-                    setExpanded(null);
-                    setSelectedScenario(option.key);
-                  }}
+                  disabled={committing}
+                  onClick={() => choose("Scenario", option.key)}
+                  aria-pressed={selectedScenario === option.key}
                   style={{
                     ...investiqFilterChipStyle(selectedScenario === option.key),
                     fontSize: "12px",
@@ -414,34 +324,47 @@ function RebalancePageContent() {
               ))}
             </div>
           ) : null}
-          {mode === "Scenario" ? (
-            <div className="mt-6 max-w-xl">
-              <ScenarioLiveSlider
-                scenarioOrder={scenarioStepOrder}
-                scenarios={scenarioOptions}
-                selected={selectedScenario}
-                portfolioTotalUsd={model.totalBefore}
-                previewMoveToCashUsd={scenarioCushionPreviewUsd(model.totalBefore, selectedScenario)}
-                onSelect={(name) => {
-                  setExpanded(null);
-                  setSelectedScenario(name);
-                }}
+          {model?.scenario ? (
+            <dl className="mt-6 grid max-w-xl gap-3 sm:grid-cols-3">
+              <ScenarioFigure label="Your portfolio today" value={formatUsd(model.totalBefore)} />
+              <ScenarioFigure
+                label={selectedScenario === "withdraw-20-percent" ? "Left after taking it out" : "If this happened"}
+                value={formatUsd(model.scenario.projected_total_value)}
               />
-            </div>
+              <ScenarioFigure
+                label="Difference"
+                value={formatUsd(Math.round(model.scenario.projected_total_value) - Math.round(model.totalBefore))}
+              />
+            </dl>
           ) : null}
         </header>
 
+        {commitError ? (
+          <p role="alert" className="mb-6 text-sm" style={{ color: colors.coral }}>
+            {commitError}
+          </p>
+        ) : null}
+        {!model ? (
+          <div>
+            <p role="status" style={{ color: error ? colors.coral : colors.textMuted }}>
+              {error ?? "Working out your plan..."}
+            </p>
+            {error ? <TryDemoButton className="mt-4" /> : null}
+          </div>
+        ) : (
+        <>
         <section
           className="mb-8 border p-6"
           style={{ borderRadius: radii.xl, borderColor: colors.borderSubtle, backgroundColor: colors.surface }}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-4">
+          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
+            <div className="flex min-w-0 items-start gap-4">
               <KuberOrb size="sm" className="-mt-2" />
               <p className="leading-relaxed" style={{ color: colors.text }}>
                 {narrationDisplay}
               </p>
             </div>
+            {voiceEnabled ? (
             <button
               type="button"
               className="shrink-0 rounded-full border px-3 py-2 text-sm font-semibold transition-colors hover:bg-white/[0.04]"
@@ -456,18 +379,20 @@ function RebalancePageContent() {
             >
               <span className="flex items-center gap-2">
                 <Volume2 className="h-4 w-4" />
-                {isSpeaking ? "Stop voice" : "Hear Kuber"}
+                {isSpeaking ? "Stop voice" : "Listen"}
               </span>
             </button>
+            ) : null}
           </div>
-          {mode === "Scenario" && model.scenarioProjectedTotal != null && model.scenarioName ? (
-            <div className="mt-4 text-sm" style={{ color: colors.textMuted }}>
-              {`${scenarioLabel(model.scenarioName)} (no action): ${toCurrency(model.scenarioProjectedTotal)}. Recommendation below shows the rebalance plan after that stress.`}
-            </div>
+          {mode !== "Drift" ? (
+            <p className="mt-4 text-sm" style={{ color: colors.textMuted }}>
+              The plan below starts from your portfolio today. Your long-term plan stays the same, so Rebalance may
+              suggest moving back later.
+            </p>
           ) : null}
         </section>
 
-        <section className="p-8" style={investiqCardStyle()}>
+        <section className="p-5 sm:p-8" style={investiqCardStyle()}>
           <h2 className="mb-8 text-2xl" style={{ color: colors.text, fontFamily: typography.serif }}>
             Recommended changes
           </h2>
@@ -479,7 +404,7 @@ function RebalancePageContent() {
                   Before
                 </div>
                 <div className="text-3xl" style={{ fontFamily: typography.serif }}>
-                  {toCurrency(model.totalBefore)}
+                  {formatUsd(model.totalBefore)}
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={200}>
@@ -508,7 +433,7 @@ function RebalancePageContent() {
                   After
                 </div>
                 <div className="text-3xl" style={{ fontFamily: typography.serif }}>
-                  {toCurrency(model.totalAfter)}
+                  {formatUsd(model.totalAfter)}
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={200}>
@@ -541,11 +466,12 @@ function RebalancePageContent() {
               >
                 <button
                   type="button"
+                  aria-expanded={expanded === idx}
                   onClick={() => setExpanded(expanded === idx ? null : idx)}
                   className="flex w-full items-center justify-between text-left"
                 >
                   <span style={{ color: colors.text }}>
-                    {`Trade ${idx + 1}: ${trade.action === "buy" ? "Buy" : "Sell"} ${toCurrency(trade.amount_usd)} of ${trade.name}`}
+                    {`Trade ${idx + 1}: ${trade.action === "buy" ? "Buy" : "Sell"} ${formatUsd(trade.amount_usd)} of ${trade.name}`}
                   </span>
                   <ChevronDown
                     className={`h-5 w-5 transition-transform ${expanded === idx ? "rotate-180" : ""}`}
@@ -566,7 +492,7 @@ function RebalancePageContent() {
                 className="border p-4 text-sm"
                 style={{ borderRadius: radii.lg, borderColor: colors.borderSubtle, backgroundColor: colors.surface, color: colors.textMuted }}
               >
-                No trade needed right now. Your allocation is close enough to target.
+                No trade needed right now. Your mix is already close to this plan.
               </div>
             )}
           </div>
@@ -575,43 +501,33 @@ function RebalancePageContent() {
             <div className="mb-6 space-y-2 text-sm">
               <div className="flex justify-between">
                 <span style={{ color: colors.textMuted }}>Tax cost</span>
-                <span style={{ color: colors.text }}>{toCurrency(model.taxCost)}</span>
+                <span style={{ color: colors.text }}>{formatUsd(model.taxCost)}</span>
               </div>
               <div className="flex justify-between">
                 <span style={{ color: colors.textMuted }}>Trade fees</span>
-                <span style={{ color: colors.text }}>{toCurrency(model.fees)}</span>
+                <span style={{ color: colors.text }}>{formatUsd(model.fees)}</span>
               </div>
             </div>
-            <div className="space-y-2 text-sm">
-              {model.goalImpacts.map((impact) => (
-                <div className="flex justify-between" key={impact.goal_id}>
-                  <span style={{ color: colors.textMuted }}>{impact.goal_name}</span>
-                  <span
-                    style={{
-                      color:
-                        impact.delta_months < 0
-                          ? colors.green
-                          : impact.delta_months > 0
-                            ? colors.amber
-                            : colors.text,
-                    }}
-                  >
-                    {impact.delta_months === 0
-                      ? "unchanged"
-                      : impact.delta_months < 0
-                        ? `improves by ${Math.abs(impact.delta_months)} month`
-                        : `delays by ${impact.delta_months} month`}
-                  </span>
-                </div>
-              ))}
-            </div>
+            {model.goalImpacts.length > 0 ? (
+              <div className="space-y-4 text-sm">
+                {model.goalImpacts.map((impact) => (
+                  <div key={impact.goal_id}>
+                    <div className="flex justify-between gap-4">
+                      <span style={{ color: colors.text }}>{impact.goal_name}</span>
+                      <span className="shrink-0" style={{ color: impact.delta_months > 0 ? colors.amber : impact.delta_months < 0 ? colors.green : colors.textMuted }}>
+                        {shiftText(impact.delta_months)}
+                      </span>
+                    </div>
+                    <p className="mt-1" style={{ color: colors.textMuted }}>{paceText(impact)}</p>
+                  </div>
+                ))}
+                <p style={{ color: colors.textMuted }}>
+                  {assumptionText(model.monthlySavings, model.goalImpacts.some((impact) => impact.delta_months > 0))}
+                </p>
+              </div>
+            ) : null}
           </div>
 
-          {commitError ? (
-            <p className="mb-4 text-sm" style={{ color: colors.coral }}>
-              {commitError}
-            </p>
-          ) : null}
           <div className="flex items-center gap-4">
             <InvestiqButton
               type="button"
@@ -626,14 +542,30 @@ function RebalancePageContent() {
               type="button"
               className="shrink-0 px-3 py-2 text-sm hover:underline"
               style={{ color: colors.textMuted }}
-              onClick={() => router.back()}
+              onClick={() => router.push("/home")}
             >
               Cancel
             </button>
           </div>
+          <NoRealTrades className="mt-3" />
         </section>
+        </>
+        )}
       </div>
     </main>
+  );
+}
+
+function ScenarioFigure({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border px-4 py-3" style={{ borderColor: colors.border, backgroundColor: colors.surface }}>
+      <dt className="text-xs" style={{ color: colors.textMuted }}>
+        {label}
+      </dt>
+      <dd className="mt-1 text-lg tabular-nums" style={{ color: colors.text, fontFamily: typography.serif }}>
+        {value}
+      </dd>
+    </div>
   );
 }
 
@@ -642,7 +574,7 @@ export default function RebalancePage() {
     <Suspense
       fallback={
         <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
-          <p style={{ color: colors.textMuted }}>Loading rebalance…</p>
+          <p style={{ color: colors.textMuted }}>Working out your plan…</p>
         </main>
       }
     >

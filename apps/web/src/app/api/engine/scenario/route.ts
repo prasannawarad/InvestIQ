@@ -1,29 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
-import type { Goal, Portfolio } from "@investiq/data";
-import {
-  computeGoalImpact,
-  simulateScenario,
-  type ScenarioName,
-} from "@investiq/engine";
+import { simulateScenario } from "@investiq/engine";
+import { parseBody } from "../../../../lib/apiRequest";
+import { ScenarioRequestSchema } from "../../../../lib/requestSchemas";
 
-type ScenarioRequestBody = {
-  portfolio: Portfolio;
-  goals?: Goal[];
-  scenario?: ScenarioName;
-};
-
-export async function POST(request: NextRequest) {
-  try {
-    const body = (await request.json()) as ScenarioRequestBody;
-    const scenario = body.scenario ?? "market-drop-20";
-    const result = simulateScenario(body.portfolio, scenario);
-    const goalImpacts = computeGoalImpact(body.portfolio, [], body.goals ?? []);
-
-    return NextResponse.json({
-      scenario: { ...result, goal_impacts: goalImpacts },
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to simulate scenario";
-    return NextResponse.json({ error: message }, { status: 400 });
-  }
+export async function POST(request: Request) {
+  const body = await parseBody(request, ScenarioRequestSchema);
+  if (!body.ok) return body.response;
+  const { portfolio, scenario } = body.data;
+  return Response.json({ scenario: simulateScenario(portfolio, scenario) });
 }

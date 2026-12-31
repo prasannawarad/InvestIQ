@@ -62,6 +62,8 @@ export const HoldingSchema = z.object({
   unrealized_pnl: z.number(),
   unrealized_pnl_percent: z.number(),
   weight_in_portfolio: z.number(),
+  /** Free-form extras. The engine reads `purchase_date` from here for the tax estimate. */
+  metadata: z.record(z.unknown()).optional(),
 });
 
 export const PortfolioSchema = z.object({
@@ -129,10 +131,13 @@ export const GoalImpactSchema = z.object({
   goal_id: z.string(),
   goal_name: z.string(),
   delta_months: z.number(), // positive = goal pushed back, negative = brought closer
+  monthly_saving: z.number(), // this goal's part of the user's monthly savings
+  months_needed: z.number().nullable(), // with the new mix; null = not reachable within 100 years
+  months_left: z.number(), // until the target date
 });
 
 export const RebalanceRecommendationSchema = z.object({
-  source: z.enum(["scenario", "drift", "discover", "panic"]),
+  source: z.enum(["scenario", "drift", "panic"]),
   scenario_name: z.string().optional(),
   trades: z.array(TradeSchema),
   before_allocation: z.record(z.number()),
@@ -141,6 +146,36 @@ export const RebalanceRecommendationSchema = z.object({
   fees_usd: z.number(),
   goal_impacts: z.array(GoalImpactSchema),
   rationale_summary: z.string(), // one-line summary the engine produces; Kuber can rephrase
+});
+
+// ---------------------------------------------------------------------------
+// User input — what the profile page may save (limits match the Postgres columns)
+// ---------------------------------------------------------------------------
+
+const MAX_MONEY = 999_999_999_999;
+
+function isRealDate(value: string): boolean {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+export const GoalInputSchema = z.object({
+  name: z.string().trim().min(1, "Give this goal a name.").max(80, "Keep the name under 80 characters."),
+  target_amount: z.number().positive("The target must be more than zero.").max(MAX_MONEY),
+  current_progress: z.number().min(0, "Saved so far cannot be negative.").max(MAX_MONEY),
+  target_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a target date.")
+    .refine(isRealDate, "Pick a real date."),
+  priority: z.enum(["low", "medium", "high"]),
+  flexibility: z.enum(["low", "medium", "high"]),
+});
+
+export const FinancialContextInputSchema = z.object({
+  annual_income: z.number().min(0, "Income cannot be negative.").max(MAX_MONEY),
+  monthly_savings_capacity: z.number().min(0, "Savings cannot be negative.").max(MAX_MONEY),
+  dependents: z.number().int("Use a whole number.").min(0).max(30),
+  emergency_fund_months: z.number().min(0, "Months cannot be negative.").max(600),
 });
 
 // ---------------------------------------------------------------------------
@@ -155,3 +190,5 @@ export type MarketContext = z.infer<typeof MarketContextSchema>;
 export type Trade = z.infer<typeof TradeSchema>;
 export type GoalImpact = z.infer<typeof GoalImpactSchema>;
 export type RebalanceRecommendation = z.infer<typeof RebalanceRecommendationSchema>;
+export type GoalInput = z.infer<typeof GoalInputSchema>;
+export type FinancialContextInput = z.infer<typeof FinancialContextInputSchema>;

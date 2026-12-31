@@ -1,25 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
-import type { Portfolio } from "@investiq/data";
-import {
-  recommendRebalance,
-  type RebalanceSource,
-} from "@investiq/engine";
+import { recommendRebalance } from "@investiq/engine";
+import { parseBody } from "../../../../lib/apiRequest";
+import { RebalanceRequestSchema } from "../../../../lib/requestSchemas";
 
-type RebalanceRequestBody = {
-  portfolio: Portfolio;
-  source?: RebalanceSource;
-  target?: Record<string, number>;
-};
-
-export async function POST(request: NextRequest) {
-  try {
-    const body = (await request.json()) as RebalanceRequestBody;
-    const source = body.source ?? "drift";
-    const target = body.target ?? body.portfolio.allocation.target_allocation;
-    const recommendation = recommendRebalance(body.portfolio, target, source);
-    return NextResponse.json({ recommendation });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to generate rebalance recommendation";
-    return NextResponse.json({ error: message }, { status: 400 });
-  }
+export async function POST(request: Request) {
+  const body = await parseBody(request, RebalanceRequestSchema);
+  if (!body.ok) return body.response;
+  const { portfolio, source, goals, monthly_savings, target = portfolio.allocation.target_allocation } = body.data;
+  return Response.json({
+    recommendation: recommendRebalance(portfolio, target, source, { goals, monthlySavings: monthly_savings }),
+  });
 }

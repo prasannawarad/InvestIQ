@@ -68,8 +68,9 @@ export const shadows = {
   floatingButton: "0 10px 36px rgba(45,212,191,0.28)",
 } as const;
 
+/** Same steps as the health verdict in the engine: 80 is strong, 70 is good, lower is worth a look. */
 export function fitScoreColor(score: number): string {
   if (score >= 80) return colors.green;
-  if (score >= 60) return colors.amber;
-  return colors.coral;
+  if (score >= 70) return colors.accent;
+  return colors.amber;
 }

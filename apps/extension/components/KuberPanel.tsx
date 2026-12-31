@@ -7,10 +7,14 @@ export type PanelChatMessage = {
   id: string;
   speaker: "kuber" | "user";
   text: string;
+  /** Written in advance, not by the live model. */
+  prepared?: boolean;
+  /** The live model used the example portfolio, because the extension cannot see the user's account. */
+  example?: boolean;
 };
 
 const demoExplanation =
-  "Sure. When rates stay steady, bond funds usually avoid the pressure they feel when rates rise quickly. Your portfolio has a small bond fund position, so this helps smooth out the ride, but it is not a reason to trade. Bottom line: you do not need to do anything.";
+  "Sure. When rates stay steady, bond funds usually avoid the pressure they feel when rates rise quickly. Bonds are there to smooth out the ride, so this is mildly good news, but it is not a reason to trade. Bottom line: you do not need to do anything.";
 
 const cueGroupsBundled = [
   ...KUBER_CUE_GROUPS,
@@ -87,7 +91,7 @@ export function KuberPanel({
     await onAsk(trimmedQuestion);
   }
 
-  const badgeIsDemoStyle = context.classified.isDemoHeuristic;
+  const badgeIsDemoStyle = context.classified.ratesHeld;
 
   return (
     <aside style={{ ...styles.panel, pointerEvents: "auto" }} aria-label="InvestIQ Kuber chat">
@@ -100,7 +104,7 @@ export function KuberPanel({
             <div id="investiq-extension-kuber-title" style={styles.titleRow}>
               Kuber
             </div>
-            <div style={styles.subtitleRow}>Reading with you · guidance layer</div>
+            <div style={styles.subtitleRow}>Reading along with you</div>
           </div>
         </div>
         <button type="button" aria-label="Close Kuber overlay" onClick={onCollapse} style={styles.closeButton}>
@@ -123,16 +127,22 @@ export function KuberPanel({
               <div key={message.id} style={styles.messageRowLeft}>
                 <div style={{ maxWidth: "100%", minWidth: 0 }}>
                   <div style={styles.bubbleKuber}>{message.text}</div>
+                  {message.prepared || message.example ? (
+                    <div style={styles.preparedNote}>
+                      {message.prepared
+                        ? "Prepared answer. Live replies are unavailable right now."
+                        : "Based on the example portfolio, not your own account."}
+                    </div>
+                  ) : null}
                   {canSpeak ? (
                     <div style={styles.kuberBubbleFooter}>
                       <button
                         type="button"
                         style={styles.speakBtn}
-                        aria-label="Read aloud"
-                        title="Prefer ElevenLabs when your InvestIQ backend has API keys configured; falls back to the browser voice if not."
+                        aria-label="Listen to this reply"
                         onClick={() => onSpeak(message.text)}
                       >
-                        Speak
+                        Listen
                       </button>
                     </div>
                   ) : null}
@@ -176,21 +186,20 @@ export function KuberPanel({
         </section>
 
         <div style={styles.actions}>
-          {context.classified.isDemoHeuristic ? (
+          {context.classified.ratesHeld ? (
             <button
               type="button"
               style={styles.primaryButton}
               onClick={explain}
               disabled={hasExplained || interactionDisabled}
-              title="Day-1 scripted walkthrough when the page reads like rates / RBI / bonds news"
             >
-              {hasExplained ? "Demo explained" : "Yes — walk me through (demo)"}
+              {hasExplained ? "Explained above" : "Yes, walk me through it"}
             </button>
           ) : null}
           <button
             type="button"
             style={
-              context.classified.isDemoHeuristic ? styles.secondaryButton : { ...styles.secondaryButton, flex: 1 }
+              context.classified.ratesHeld ? styles.secondaryButton : { ...styles.secondaryButton, flex: 1 }
             }
             onClick={onCollapse}
           >
@@ -229,9 +238,7 @@ export function KuberPanel({
 
       <footer style={styles.footer}>
         <span style={styles.footerText}>
-          {badgeIsDemoStyle ? "Rates demo + cues + Ask · " : "Same cue chips as InvestIQ · "}
-          Ask hits your deployed API · Speak uses{" "}
-          {canSpeak ? "ElevenLabs when backend keys exist, else browser fallback." : "muted in popup."}
+          Kuber can make mistakes, and this is not financial advice.
         </span>
         <a href={`${appUrl}/home`} target="_blank" rel="noreferrer" style={styles.appLink}>
           Open InvestIQ

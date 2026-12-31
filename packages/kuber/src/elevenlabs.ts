@@ -30,8 +30,7 @@ export async function streamElevenLabsSpeech(options: {
   });
 
   if (!res.ok || !res.body) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(`ElevenLabs HTTP ${res.status}: ${txt.slice(0, 400)}`);
+    throw new Error(`ElevenLabs HTTP ${res.status}`);
   }
 
   return res.body;

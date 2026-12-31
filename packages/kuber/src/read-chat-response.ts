@@ -1,110 +1,57 @@
-/** Parse `/api/kuber/chat` responses: buffered JSON `{ message }`, or SSE `data: {"t":...}`. */
+/** Shared client for `/api/kuber/*` replies. Handles both formats: SSE and `{ message, fallback }` JSON. */
+import { sseData } from "./sse";
 
-async function readSseAccumulator(body: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  let out = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
+const UNREADABLE = "Kuber could not answer just now. Please try again in a moment.";
 
-    let sep: number;
-    while ((sep = buf.indexOf("\n\n")) !== -1) {
-      const evt = buf.slice(0, sep).trimEnd();
-      buf = buf.slice(sep + 2);
+/**
+ * SSE events: `{"t": "..."}` is more text. `{"fallback": "<reason>"}` means "clear anything shown so far,
+ * a prepared reply follows". `{"portfolio": "..."}` comes first and says whose data the reply used.
+ * `[DONE]` ends a complete reply.
+ */
+export type KuberWireEvent = { t: string } | { fallback: string } | { portfolio: PortfolioSource };
+export type PortfolioSource = "own" | "example" | "none";
 
-      const lines = evt.split("\n");
-      for (const line of lines) {
-        const t = line.trim();
-        if (!t.startsWith("data:")) continue;
-        const payload = t.slice(5).trim();
-        if (payload === "[DONE]") continue;
-        try {
-          const j = JSON.parse(payload) as { t?: string; error?: string };
-          if (typeof j.error === "string") throw new Error(j.error);
-          if (typeof j.t === "string") out += j.t;
-        } catch (e) {
-          if (!(e instanceof SyntaxError)) throw e;
-          out += payload;
-        }
+export type KuberReply = {
+  text: string;
+  /** True when the text was prepared in advance or written by code, not by the live model. */
+  fallback: boolean;
+  portfolio?: PortfolioSource;
+};
+
+/** Reads a reply, calling `onUpdate` with the full text so far each time it grows. Throws if there is no usable reply. */
+export async function streamKuberReply(
+  response: Response,
+  onUpdate?: (reply: KuberReply) => void,
+): Promise<KuberReply> {
+  const reply: KuberReply = { text: "", fallback: false };
+
+  if (response.ok && response.body && response.headers.get("content-type")?.includes("text/event-stream")) {
+    let complete = false;
+    for await (const payload of sseData(response.body)) {
+      if (payload === "[DONE]") {
+        complete = true;
+        break;
+      }
+      const event = JSON.parse(payload) as Partial<{ t: string; fallback: string; portfolio: PortfolioSource }>;
+      if (event.portfolio) reply.portfolio = event.portfolio;
+      if (typeof event.fallback === "string") {
+        reply.text = "";
+        reply.fallback = true;
+      } else if (typeof event.t === "string") {
+        reply.text += event.t;
+        onUpdate?.({ ...reply });
       }
     }
-  }
-  return out.trim();
-}
-
-/** Parse SSE from a fully buffered string (fallback when Body already consumed via text()). */
-export function parseKuberChatSseText(rawText: string): string {
-  let out = "";
-  const chunks = rawText.split("\n\n");
-  for (const evt of chunks) {
-    const lines = evt.trim().split("\n");
-    for (const line of lines) {
-      const t = line.trim();
-      if (!t.startsWith("data:")) continue;
-      const payload = t.slice(5).trim();
-      if (payload === "[DONE]") continue;
-      try {
-        const j = JSON.parse(payload) as { t?: string; error?: string };
-        if (typeof j.error === "string") return j.error;
-        if (typeof j.t === "string") out += j.t;
-      } catch {
-        out += payload;
-      }
-    }
-  }
-  return out.trim();
-}
-
-export async function readKuberChatResponse(response: Response): Promise<string> {
-  const ct = response.headers.get("content-type") ?? "";
-
-  if (response.ok && ct.includes("text/event-stream") && response.body) {
-    try {
-      const streamed = await readSseAccumulator(response.body);
-      if (streamed) return streamed;
-    } catch {
-      // fall through to text()/JSON parsing
-    }
+    if (!complete) throw new Error(UNREADABLE);
+  } else {
+    const body = (await response.json().catch(() => null)) as { message?: unknown; fallback?: unknown; portfolio?: PortfolioSource } | null;
+    reply.text = typeof body?.message === "string" ? body.message : "";
+    reply.fallback = body?.fallback === true || !response.ok;
+    reply.portfolio = body?.portfolio;
   }
 
-  const rawText = await response.text();
-  const trimmed = rawText.trim();
-
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      const body = JSON.parse(trimmed) as {
-        message?: unknown;
-        text?: unknown;
-        response?: unknown;
-        error?: unknown;
-      };
-      if (typeof body.error === "string") return body.error;
-      const m = body.message ?? body.text ?? body.response;
-      if (typeof m === "string") {
-        const s = m.trim();
-        return s || "Kuber returned empty JSON.";
-      }
-    } catch {
-      // fall through
-    }
-  }
-
-  /** Buffered SSE fallback (mislabeled content-type) */
-  if (rawText.includes("data:") && (rawText.includes('"t"') || trimmed.includes("[DONE]"))) {
-    const parsed = parseKuberChatSseText(rawText);
-    if (parsed) return parsed;
-  }
-
-  const sseConcat = rawText
-    .split("\n")
-    .filter((line) => line.trim().startsWith("data:"))
-    .map((line) => line.replace(/^data:\s*/i, "").trim())
-    .filter((line) => line !== "[DONE]")
-    .join("")
-    .trim();
-
-  return sseConcat || rawText || "Unreadable answer.";
+  reply.text = reply.text.trim();
+  if (!reply.text) throw new Error(UNREADABLE);
+  onUpdate?.({ ...reply });
+  return reply;
 }

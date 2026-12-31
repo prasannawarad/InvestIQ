@@ -1,0 +1,9 @@
+# In Netlify, set the package directory to apps/web (Site configuration > Build & deploy) so this file is found,
+# and leave the base directory empty so pnpm installs from the repo root. Paths below are relative to the root.
+# https://docs.netlify.com/build/configure-builds/monorepos/
+[build]
+  command = "pnpm --filter @investiq/web build"
+  publish = "apps/web/.next"
+
+[build.environment]
+  NODE_VERSION = "22"

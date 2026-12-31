@@ -4,16 +4,16 @@ Kuber is the AI agent. This package owns the agent's voice, prompts, and the API
 
 ## Provider — Groq
 
-`https://api.groq.com/openai/v1/chat/completions`. OpenAI-compatible. Default model: `llama-3.3-70b-versatile`. Configured via env in `.env.local`.
+`https://api.groq.com/openai/v1/chat/completions`. OpenAI-compatible. The default model is `DEFAULT_GROQ_MODEL` in `src/model.ts` (`openai/gpt-oss-120b`); `GROQ_MODEL` overrides it. gpt-oss models get extra completion tokens and `reasoning_effort: "low"`, because hidden reasoning uses the same budget.
 
 ## Voice
 
 - **STT:** Browser Web Speech API. Lives in `apps/web` and `apps/extension`, NOT here.
-- **TTS:** ElevenLabs streaming. Client in `src/voice/elevenlabs.ts`. Use **Daniel** voice with model `eleven_turbo_v2_5` for lowest latency.
+- **TTS:** ElevenLabs streaming. Client in `src/elevenlabs.ts`. Use **Daniel** voice with model `eleven_turbo_v2_5` for lowest latency.
 
 ## The system prompt
 
-Lives in `src/prompts/system.ts`. The prompt establishes:
+Lives in `src/prompts/index.ts`. The prompt establishes:
 
 1. Kuber's identity — calm, trustworthy, slightly older, plain English
 2. Hard rules:
@@ -26,16 +26,20 @@ Lives in `src/prompts/system.ts`. The prompt establishes:
    - One paragraph max for spoken responses (TTS sounds bad past ~30 seconds).
    - For longer explanations, structure as: short verbal summary, then "want me to break that down?" prompt.
 
-## Public API (Person 2 implements)
+## Public API
 
-### `chat(messages, context) → AsyncIterable<string>`
-Streaming chat completion. `context` includes user_profile, portfolio, market_context. Streams tokens as they arrive.
+`chat(messages, context, options)`, `narrate(recommendation, context, options)` and `explainJargon(term, context, options)` all return `AsyncGenerator<KuberEvent>`:
 
-### `narrate(recommendation) → AsyncIterable<string>`
-Takes a `RebalanceRecommendation` from the engine, asks Groq to write a plain-language narration of it. Streams.
+- `{ type: "text", text }` is more of the reply.
+- `{ type: "fallback", reason }` means drop what came before; a prepared reply follows.
 
-### `explainJargon(term, context) → AsyncIterable<string>`
-Takes a financial term and the user's context, returns the 3-layer explanation. Streams.
+They do not throw on model failures. `collectReply(events)` turns the events into `{ message, fallback, reason? }`.
+
+`narrate` releases text one checked sentence at a time (`src/figures.ts`). If a figure is not in the engine result or portfolio, it switches to `describeRecommendation()`.
+
+Prepared replies live in `src/demo-responses.ts`. They contain no figures, and tests check that every cue chip has one.
+
+Run the tests with `pnpm test`. Groq is always faked.
 
 ### `speak(text) → ReadableStream<Uint8Array>`
 Pipes text to ElevenLabs streaming TTS. Returns audio stream the caller can play.
@@ -46,9 +50,9 @@ User stops speaking → first audio plays back: target **under 2 seconds**.
 
 To hit this:
 - Browser STT runs on-device (instant)
-- Groq is fast (~500ms first token for Llama 3.3 70B)
+- Groq streams the first tokens quickly
 - ElevenLabs Turbo v2.5 first byte: ~400ms
-- We stream Groq → ElevenLabs sentence-by-sentence so audio starts as soon as one full sentence is ready
+- Speech starts after the full reply today; piping Groq to ElevenLabs sentence by sentence is not built
 
 If you can't hit 2s, prioritize "first audio plays" over "audio is fully synthesized." Buffering is okay; silent staring at a screen is not.
 

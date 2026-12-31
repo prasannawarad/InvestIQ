@@ -1,132 +1,155 @@
-// Kuber — InvestIQ AI agent (Person 2). Groq streams + ElevenLabs TTS helpers.
+// Kuber: InvestIQ's AI guide. Groq chat, prepared fallbacks, number checks and ElevenLabs speech.
 
-import type { MarketContext, Portfolio, UserProfile, RebalanceRecommendation } from "@investiq/data";
+import type { RebalanceRecommendation } from "@investiq/data";
+import { jargonFallbackReply, kuberFallbackReply } from "./demo-responses";
+import { describeRecommendation } from "./describe-recommendation";
 import { streamElevenLabsSpeech } from "./elevenlabs";
-import { demoChatFallback, demoJargonFallback } from "./demo-responses";
-import { completeGroqChat, streamGroqChat, type GroqMessage, type GroqRuntimeConfig } from "./groq";
-import {
-  KUBER_JARGON_PROMPT,
-  KUBER_NARRATION_PROMPT,
-  KUBER_SYSTEM_PROMPT,
-} from "./prompts";
+import { collectAllowedFigures, UnverifiedFigureError, verifiedSentences, type ScenarioSummary } from "./figures";
+import { GroqError, streamGroqChat, type GroqFailure, type GroqRuntimeConfig } from "./groq";
+import { KUBER_JARGON_PROMPT, KUBER_NARRATION_PROMPT, KUBER_FINAL_RULES, KUBER_SYSTEM_PROMPT } from "./prompts";
 import { serializeKuberContext } from "./serialize-context";
+import type { KuberContext } from "./types";
+
+export type { KuberContext } from "./types";
+export type { ScenarioSummary } from "./figures";
 
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
 }
 
-export interface KuberContext {
-  userProfile: UserProfile;
-  portfolio: Portfolio;
-  marketContext: MarketContext;
-}
+export type FallbackReason = GroqFailure | "unverified_numbers";
 
-export type ChatInvokeOptions = {
+/** `fallback` means: drop any text already received, a prepared reply comes next. */
+export type KuberEvent = { type: "text"; text: string } | { type: "fallback"; reason: FallbackReason };
+
+export type KuberOptions = {
   groq: GroqRuntimeConfig;
   supplementalSystemBlocks?: string[];
-  demoFallbackPrompt?: string;
   abortSignal?: AbortSignal;
+  /** Skip the model and use the prepared reply, for example when this visitor is over the request limit. */
+  skipModel?: FallbackReason;
 };
 
-function baseSystem(parts: Array<string | undefined>): string {
-  return parts.filter(Boolean).join("\n\n");
+/** About 3,000 tokens of history, so a long chat still fits Groq's per-minute token limit. */
+const MAX_HISTORY_CHARS = 12_000;
+
+function recentTurns(messages: ChatMessage[]): ChatMessage[] {
+  const kept: ChatMessage[] = [];
+  let used = 0;
+  for (const message of [...messages].reverse()) {
+    used += message.content.length;
+    if (kept.length > 0 && used > MAX_HISTORY_CHARS) break;
+    kept.unshift(message);
+  }
+  return kept;
 }
 
-/** Streaming replies for floating/extension chat. Honors demo fallbacks mirroring Python agent safeguards. */
-export async function* chat(
+function systemPrompt(context: KuberContext | undefined, blocks: string[] = []): string {
+  return [KUBER_SYSTEM_PROMPT, context ? serializeKuberContext(context) : "", ...blocks, KUBER_FINAL_RULES]
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Every Kuber reply goes through here: live text if it works, the prepared reply if anything goes wrong. */
+async function* withFallback(
+  live: () => AsyncIterable<string>,
+  preparedReply: string,
+  options: KuberOptions,
+): AsyncGenerator<KuberEvent> {
+  let reason = options.skipModel;
+  if (!reason) {
+    try {
+      for await (const text of live()) yield { type: "text", text };
+      return;
+    } catch (error) {
+      if (options.abortSignal?.aborted) return;
+      reason = error instanceof GroqError || error instanceof UnverifiedFigureError ? error.reason : "unavailable";
+      // Reason codes and status only; provider messages are dropped inside groq.ts.
+      if (reason !== "no_key") console.warn("[kuber]", error instanceof Error ? error.message : reason);
+    }
+  }
+  yield { type: "fallback", reason };
+  yield { type: "text", text: preparedReply };
+}
+
+export function chat(
   messages: ChatMessage[],
   context: KuberContext | undefined,
-  options: ChatInvokeOptions,
-): AsyncIterable<string> {
-  const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content;
-  const fb = demoChatFallback(options.demoFallbackPrompt ?? lastUser ?? "");
-  if (fb) {
-    yield fb;
-    return;
-  }
-
-  const blocks = [KUBER_SYSTEM_PROMPT];
-  if (context) {
-    blocks.push(
-      serializeKuberContext({
-        userProfile: context.userProfile,
-        portfolio: context.portfolio,
-        marketContext: context.marketContext,
-      }),
-    );
-  }
-  for (const s of options.supplementalSystemBlocks ?? []) {
-    if (s?.trim()) blocks.push(s.trim());
-  }
-
-  const system = baseSystem(blocks);
-  const turns: Omit<GroqMessage, "system">[] = messages.map((m) => ({
-    role: m.role,
-    content: m.content.slice(0, 12000),
-  }));
-
-  yield* streamGroqChat(system, turns, options.groq, options.abortSignal);
+  options: KuberOptions,
+): AsyncGenerator<KuberEvent> {
+  const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  return withFallback(
+    () =>
+      streamGroqChat(
+        systemPrompt(context, options.supplementalSystemBlocks),
+        recentTurns(messages),
+        options.groq,
+        options.abortSignal,
+      ),
+    kuberFallbackReply(lastUser),
+    options,
+  );
 }
 
-export type NarrateInvokeOptions = ChatInvokeOptions;
-
-export async function* narrate(
+/** Narration is released one checked sentence at a time; see `figures.ts`. */
+export function narrate(
   recommendation: RebalanceRecommendation,
   context: KuberContext | undefined,
-  options: NarrateInvokeOptions,
-): AsyncIterable<string> {
-  const blocks = [KUBER_SYSTEM_PROMPT];
-  if (context) {
-    blocks.push(
-      serializeKuberContext({
-        userProfile: context.userProfile,
-        portfolio: context.portfolio,
-        marketContext: context.marketContext,
-      }),
-    );
-  }
-  blocks.push(KUBER_NARRATION_PROMPT(JSON.stringify(recommendation)));
-  for (const s of options.supplementalSystemBlocks ?? []) {
-    if (s?.trim()) blocks.push(s.trim());
-  }
-
-  yield* streamGroqChat(
-    baseSystem(blocks),
-    [{ role: "user", content: "Narrate the recommendation for Priya in plain English." }],
-    options.groq,
-    options.abortSignal,
+  options: KuberOptions & { scenario?: ScenarioSummary },
+): AsyncGenerator<KuberEvent> {
+  const { scenario } = options;
+  return withFallback(
+    () =>
+      verifiedSentences(
+        streamGroqChat(
+          systemPrompt(context, [
+            KUBER_NARRATION_PROMPT(JSON.stringify({ recommendation, scenario })),
+            ...(options.supplementalSystemBlocks ?? []),
+          ]),
+          [{ role: "user", content: "Explain this recommendation to me in plain English." }],
+          options.groq,
+          options.abortSignal,
+        ),
+        collectAllowedFigures(recommendation, scenario, context),
+      ),
+    describeRecommendation(recommendation, scenario),
+    options,
   );
 }
 
-export type JargonInvokeOptions = ChatInvokeOptions;
-
-export async function* explainJargon(
+export function explainJargon(
   term: string,
   context: KuberContext | undefined,
-  options: JargonInvokeOptions,
-): AsyncIterable<string> {
-  const blocks = [KUBER_SYSTEM_PROMPT];
-  if (context) {
-    blocks.push(
-      serializeKuberContext({
-        userProfile: context.userProfile,
-        portfolio: context.portfolio,
-        marketContext: context.marketContext,
-      }),
-    );
-  }
-  blocks.push(KUBER_JARGON_PROMPT(term.trim()));
-  for (const s of options.supplementalSystemBlocks ?? []) {
-    if (s?.trim()) blocks.push(s.trim());
-  }
-
-  yield* streamGroqChat(
-    baseSystem(blocks),
-    [{ role: "user", content: `Explain this term plainly: "${term.trim()}"` }],
-    options.groq,
-    options.abortSignal,
+  options: KuberOptions,
+): AsyncGenerator<KuberEvent> {
+  return withFallback(
+    () =>
+      streamGroqChat(
+        systemPrompt(context, [KUBER_JARGON_PROMPT(term), ...(options.supplementalSystemBlocks ?? [])]),
+        [{ role: "user", content: `Explain this term plainly: "${term}"` }],
+        options.groq,
+        options.abortSignal,
+      ),
+    jargonFallbackReply(term),
+    options,
   );
+}
+
+/** Collects an event stream into one reply, for callers that want plain JSON. */
+export async function collectReply(
+  events: AsyncIterable<KuberEvent>,
+): Promise<{ message: string; fallback: boolean; reason?: FallbackReason }> {
+  let message = "";
+  let reason: FallbackReason | undefined;
+  for await (const event of events) {
+    if (event.type === "fallback") {
+      message = "";
+      reason = event.reason;
+    } else message += event.text;
+  }
+  return { message: message.trim(), fallback: reason !== undefined, ...(reason ? { reason } : {}) };
 }
 
 export type SpeakEnv = {
@@ -136,11 +159,6 @@ export type SpeakEnv = {
 };
 
 export function speak(text: string, env: SpeakEnv): Promise<ReadableStream<Uint8Array>> {
-  if (!env.apiKey?.trim() || !env.voiceId?.trim()) {
-    return Promise.reject(
-      new Error("ElevenLabs requires apiKey + voiceId (set ELEVENLABS_* in apps/web/.env)."),
-    );
-  }
   return streamElevenLabsSpeech({
     apiKey: env.apiKey.trim(),
     voiceId: env.voiceId.trim(),
@@ -149,8 +167,8 @@ export function speak(text: string, env: SpeakEnv): Promise<ReadableStream<Uint8
   });
 }
 
-/** @internal exported for Route Handlers that buffer instead of yielding stream. */
-export { completeGroqChat, demoChatFallback, demoJargonFallback, streamGroqChat, serializeKuberContext };
-export * from "./prompts";
+export { describeRecommendation };
+export { DEFAULT_GROQ_MODEL, resolveGroqModel } from "./model";
+export { demoChatFallback, demoJargonFallback, jargonFallbackReply, kuberFallbackReply } from "./demo-responses";
 export * from "./cue-chips";
-export { readKuberChatResponse } from "./read-chat-response";
+export { streamKuberReply, type KuberReply, type KuberWireEvent, type PortfolioSource } from "./read-chat-response";

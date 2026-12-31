@@ -12,7 +12,7 @@ InvestIQ is a portfolio management web app for beginner investors. Three surface
 
 Hackathon: Goldman Sachs / UTD JSOM, May 2026. Rubric: 30% UX + 30% rebalancing innovation + 20% transparency + 20% execution.
 
-Demo persona: **Priya Sharma**, 38, schoolteacher, balanced risk profile, two goals (house + retirement). Primary seed data currently uses a ~$5,000 demo portfolio in Supabase. The demo tells a 3-day story across the surfaces. See `DEMO.md`.
+Demo persona: **Priya Sharma**, 38, schoolteacher, balanced risk profile, two goals (house + retirement). The demo portfolio is $5,000 in 13 holdings, the same in the fixtures and the SQL seed. The demo tells a 3-day story across the surfaces. See `DEMO.md`.
 
 ---
 
@@ -24,7 +24,7 @@ investiq/
 │   ├── web/         Next.js 16 — the main product
 │   └── extension/   Plasmo Chrome extension
 ├── packages/
-│   ├── ui/          Design tokens + shared components
+│   ├── ui/          Design tokens (no components)
 │   ├── kuber/       Groq + ElevenLabs integration
 │   ├── engine/      Deterministic portfolio math
 │   ├── data/        Zod schemas + Priya fixtures (contract/fallback)
@@ -57,12 +57,9 @@ This is the most important architectural fact in the project. Don't blur them.
 
 ```bash
 git clone <repo-url> investiq && cd investiq
-pnpm setup:web         # creates apps/web (Next.js 16, Tailwind)
-pnpm setup:extension   # creates apps/extension (Plasmo)
 pnpm install
-cp apps/web/.env.example apps/web/.env
-# Get keys from team Slack: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, GROQ_API_KEY, ELEVENLABS_API_KEY
-pnpm dev
+pnpm dev               # no keys needed: runs in demo mode
+# Optional live services: cp apps/web/.env.example apps/web/.env and fill it in
 ```
 
 If `pnpm dev` fails: Node ≥20, pnpm ≥9, then `pnpm install` again.
@@ -136,16 +133,16 @@ If you are an AI coding agent, follow these rules:
 
 ## 9. Critical paths (demo breaks if these don't work)
 
-1. `/home` renders with real seeded Supabase data
+1. `/home` renders with the demo data (browser in demo mode, or seeded Supabase)
 2. Tapping an "Ask Kuber" chip opens the floating widget pre-filled
-3. Floating widget produces streaming Groq response within ~2s
-4. ElevenLabs streaming TTS plays the response audibly
+3. Floating widget streams a Groq response, or a labelled prepared answer without a key
+4. The Listen button plays the response (needs ElevenLabs keys)
 5. `/current` shows holdings grid with engine-computed fit scores
 6. `/current/[symbol]` shows "How this fits your portfolio" panel with real numbers
 7. (i) icons next to jargon open popover and link to floating widget
 8. "I'm freaking out" button on /home navigates to /panic
 9. /panic "Run a scenario" links to `/rebalance?source=scenario` (scenario mode)
-10. `/rebalance` scenario / drift / panic shows engine-computed projection AND working **Confirm changes** (persists to Supabase)
+10. `/rebalance` scenario / drift / panic shows engine-computed projection AND working **Confirm changes** (saved to Supabase, or the browser in demo mode)
 11. After Confirm, navigate to `/home`; data reflects updated `portfolios` / `holdings` on next load
 12. Bonus: /Kuber filter drawer → Start → matches appear → +Add → popup → Review & Confirm → /home updates
 

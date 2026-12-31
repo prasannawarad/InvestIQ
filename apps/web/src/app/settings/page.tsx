@@ -3,12 +3,16 @@
 import { colors, radii, typography } from "@investiq/ui/tokens";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { isVoiceEnabled, savePreferences } from "../../lib/dataStore";
 import { supabase } from "../../lib/supabase";
 import type { JsonRecord } from "../../lib/supabaseData";
 import { getDashboardData } from "../../lib/supabaseData";
 import { investiqFieldStyle } from "../../lib/investiqUi";
+import { isLocalDemoMode } from "../../lib/localDemo";
+import { userMessage } from "../../lib/userError";
 import { useAuth } from "../components/auth/AuthProvider";
 import { InvestiqButton } from "../components/investiq/InvestiqButton";
+import { ResetDemoData } from "./ResetDemoData";
 
 const toneOptions = ["Friendly and simple", "Direct and concise", "Detailed with explanations"] as const;
 const frequencyOptions = ["Daily", "Weekly", "Only when something matters"] as const;
@@ -59,13 +63,6 @@ function deriveRiskBands(score: number): {
   return { persona: "growth", persona_label: "Growth-focused", capacity: "high", tolerance: "high" };
 }
 
-function prefsVoiceFromDb(prefs: JsonRecord): boolean {
-  const v = prefs.kuber_voice_enabled;
-  if (typeof v === "boolean") return v;
-  if (typeof v === "string") return v !== "false" && v !== "0";
-  return true;
-}
-
 export default function SettingsPage() {
   const { user } = useAuth();
   const baselinePreferences = useRef<JsonRecord>({});
@@ -76,6 +73,9 @@ export default function SettingsPage() {
   const [risk, setRisk] = useState(5);
   const [voice, setVoice] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** Saving before the stored values arrive would overwrite them with the defaults. */
+  const [ready, setReady] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   /** Last auth user whose settings we synced from Supabase — handles sign-in/sign-out swaps. */
   const loadedForUserRef = useRef<string | undefined>(undefined);
 
@@ -106,7 +106,8 @@ export default function SettingsPage() {
       setTone(mapTone(typeof prefs.communication_tone === "string" ? prefs.communication_tone : undefined));
       setNotifications(mapFrequency(typeof prefs.notification_frequency === "string" ? prefs.notification_frequency : undefined));
       setRisk(Math.max(1, Math.min(10, Number(riskProfile.risk_score ?? 5))));
-      setVoice(prefsVoiceFromDb(prefs));
+      setVoice(isVoiceEnabled(prefs));
+      setReady(true);
     }
 
     if (!user?.id) {
@@ -115,13 +116,13 @@ export default function SettingsPage() {
     }
 
     void syncFromDashboard(user.id).catch(() => {
-      toast.error("Could not load settings.");
+      toast.error("Could not load your settings. Please refresh the page.");
     });
 
     return () => {
       mounted = false;
     };
-  }, [user?.id]);
+  }, [user?.id, reloadCount]);
 
   async function handleSave() {
     const uid = user?.id;
@@ -149,16 +150,13 @@ export default function SettingsPage() {
         risk_tolerance: bands.tolerance,
       };
 
-      const { error } = await supabase.from("profiles").update({ preferences: prefs, risk_profile: risk_payload }).eq("id", uid);
-
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
+      await savePreferences(uid, { preferences: prefs, risk_profile: risk_payload });
 
       baselinePreferences.current = prefs;
       baselineRisk.current = risk_payload;
-      toast.success("Settings saved.", { description: "Kuber picks up tone and risk on your next message." });
+      toast.success("Settings saved.", { description: "Kuber will use them from your next message." });
+    } catch (err) {
+      toast.error(userMessage(err, "Could not save your settings. Please try again."));
     } finally {
       setSaving(false);
     }
@@ -198,6 +196,9 @@ export default function SettingsPage() {
             <h2 className="mb-4 text-lg" style={{ color: colors.text }}>
               Notification frequency
             </h2>
+            <p className="-mt-2 mb-4 text-sm" style={{ color: colors.textMuted }}>
+              InvestIQ does not send notifications yet. We will keep your choice for when it does.
+            </p>
             <div className="space-y-3">
               {frequencyOptions.map((option) => (
                 <label
@@ -233,6 +234,7 @@ export default function SettingsPage() {
                 max="10"
                 value={risk}
                 onChange={(event) => setRisk(Number(event.target.value))}
+                aria-label="Risk level from 1 to 10"
                 className="investiq-range w-full"
               />
               <div className="mt-3 text-sm" style={{ color: colors.textMuted }}>
@@ -248,9 +250,9 @@ export default function SettingsPage() {
             <div className="flex items-center justify-between p-6" style={{ borderRadius: radii.lg, border: `1px solid ${colors.border}`, backgroundColor: colors.cardBg }}>
               <div>
                 <div style={{ color: colors.text }}>Let Kuber speak out loud</div>
-                <div className="text-sm" style={{ color: colors.textMuted }}>Stored with your Supabase profile for this demo.</div>
+                <div className="text-sm" style={{ color: colors.textMuted }}>Turns the listen buttons on or off across the app.</div>
               </div>
-              <input type="checkbox" checked={voice} onChange={(event) => setVoice(event.target.checked)} />
+              <input type="checkbox" aria-label="Let Kuber speak out loud" className="h-5 w-5" checked={voice} onChange={(event) => setVoice(event.target.checked)} />
             </div>
           </section>
 
@@ -258,15 +260,17 @@ export default function SettingsPage() {
             <h2 className="mb-4 text-lg" style={{ color: colors.text }}>
               Currency
             </h2>
-            <select disabled className="text-sm opacity-90" style={{ ...investiqFieldStyle(), color: colors.textMuted }}>
-              <option>USD ($) - Locked for demo</option>
+            <select disabled aria-label="Currency" className="text-sm opacity-90" style={{ ...investiqFieldStyle(), color: colors.textMuted }}>
+              <option>US dollar ($)</option>
             </select>
           </section>
 
-          <InvestiqButton type="button" variant="primary" fullWidth disabled={!user?.id || saving} onClick={() => void handleSave()}>
+          <InvestiqButton type="button" variant="primary" fullWidth disabled={!user?.id || !ready || saving} onClick={() => void handleSave()}>
             {saving ? "Saving…" : "Save"}
           </InvestiqButton>
-          {!user?.id ? <p className="text-center text-sm" style={{ color: colors.textMuted }}>Sign in to persist settings.</p> : null}
+          {!user?.id ? <p className="text-center text-sm" style={{ color: colors.textMuted }}>Sign in to save your settings.</p> : null}
+
+          {isLocalDemoMode ? <ResetDemoData onReset={() => setReloadCount((n) => n + 1)} /> : null}
         </div>
       </div>
     </main>

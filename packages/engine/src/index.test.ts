@@ -2,11 +2,14 @@ import type { Portfolio, UserProfile, Goal } from "@investiq/data";
 import {
   computeFitScore,
   computeGoalImpact,
+  explainFit,
+  explainStockFit,
   generateMatches,
   recommendRebalance,
   simulateScenario,
   type DiscoveryFilters,
 } from "./index";
+import { splitSavings } from "./goal-impact";
 
 function assert(condition: unknown, message: string): void {
   if (!condition) {
@@ -146,7 +149,7 @@ const samplePortfolio: Portfolio = {
 function testSimulateScenario(): void {
   const result = simulateScenario(samplePortfolio, "market-drop-20");
   assert(result.projected_total_value < samplePortfolio.summary.total_value, "market-drop-20 should reduce total");
-  assert(result.projected_allocation.equity < 65, "equity allocation should reduce after market-drop-20");
+  assert(result.projected_allocation.equity < 72.9, "equity allocation should reduce after market-drop-20");
 }
 
 function testRecommendRebalance(): void {
@@ -165,8 +168,31 @@ function testComputeFitScore(): void {
 }
 
 function testComputeGoalImpact(): void {
-  const impacts = computeGoalImpact(samplePortfolio, [], sampleGoals);
+  const impacts = computeGoalImpact(samplePortfolio, [], sampleGoals, 25000);
   assert(impacts.length === sampleGoals.length, "goal impacts should align with goals");
+  assert(impacts.every((i) => i.delta_months === 0), "no trades means no change");
+
+  const goal = (patch: Partial<Goal>): Goal => ({ ...sampleGoals[0], target_amount: 1200, current_progress: 0, target_date: "2027-06-01", ...patch });
+  const cash = { ...samplePortfolio, holdings: [{ ...samplePortfolio.holdings[0], asset_class: "cash" as const }] };
+  const today = new Date("2026-12-01T00:00:00Z");
+  const [house] = computeGoalImpact(cash, [], [goal({})], 100, today);
+  assert(house.months_needed === 12, "100 a month reaches 1200 in 12 months, using the real savings");
+  assert(house.months_left === 6, "June is 6 months away");
+  assert(computeGoalImpact(cash, [], [goal({})], 0, today)[0].months_needed === null, "saving nothing never reaches it");
+  assert(
+    splitSavings([goal({}), goal({ priority: "medium" }), goal({ priority: "low" }), goal({ current_progress: 1200 })], 600).join() === "300,200,100,0",
+    "savings are shared 3:2:1 by priority and finished goals get nothing"
+  );
+  const steadier = computeGoalImpact(
+    samplePortfolio,
+    [
+      { action: "sell", symbol: "NIFTY50_INDEX", name: "", amount_usd: 300000, reason: "" },
+      { action: "buy", symbol: "CASH_RESERVE", name: "", amount_usd: 300000, reason: "" },
+    ],
+    sampleGoals,
+    25000
+  );
+  assert(steadier.every((i) => i.delta_months > 0), "less in stocks means goals come later");
 }
 
 function testGenerateMatches(): void {
@@ -186,7 +212,42 @@ function testGenerateMatches(): void {
   assert(matches[0].match_score >= matches[matches.length - 1].match_score, "matches should be sorted desc");
 }
 
+function testExplainFit(): void {
+  const holding = { ...samplePortfolio.holdings[0], asset_class: "equity" as const, weight_in_portfolio: 40 };
+  const reasons = explainFit(holding, sampleUser);
+  assert(reasons.some((r) => !r.good && r.text.includes("of your portfolio")), "a 40% position should be called out");
+  assert(explainFit({ ...holding, weight_in_portfolio: 5 }, sampleUser)[1].good, "a 5% position should be fine");
+  assert(explainFit(holding, { ...sampleUser, goals: [] }).length === 2, "no goals means no goal reason");
+}
+
+function testExplainStockFit(): void {
+  const inYears = (years: number) => `${new Date().getFullYear() + years}-06-01`;
+  const withGoal = (years: number) => ({ ...sampleUser, goals: [{ ...sampleUser.goals[0], name: "House", target_date: inYears(years) }] });
+  const near = explainStockFit(samplePortfolio.holdings, withGoal(2));
+  assert(near?.includes(`"House" is due in ${new Date().getFullYear() + 2}`) ?? false, "a near goal should be named");
+  const stock = samplePortfolio.holdings.find((h) => h.asset_class === "equity")!;
+  assert(near!.includes(String(computeFitScore(stock, withGoal(2)))), "the note should quote the real score");
+  assert(explainStockFit(samplePortfolio.holdings, withGoal(12)) === null, "a far goal is not the reason");
+  assert(explainStockFit([], withGoal(2)) === null, "no stocks means no note");
+}
+
+function testStockPurchasesAreSpread(): void {
+  const [base] = samplePortfolio.holdings;
+  const make = (symbol: string, asset_class: "equity" | "cash", value: number) => ({
+    ...base, symbol, name: symbol, asset_class, current_value: value, unrealized_pnl: 0,
+  });
+  const holdings = [...[300, 280, 150, 140, 130, 120].map((v, i) => make(`S${i}`, "equity", v)), make("CASH", "cash", 1880)];
+  const plan = recommendRebalance({ ...samplePortfolio, holdings }, { equity: 60, debt: 0, gold: 0, cash: 40 }, "drift");
+  const buys = plan.trades.filter((t) => t.action === "buy");
+  assert(buys.map((t) => t.symbol).join() === "S5,S4,S3,S2", `purchases should go to the four smallest stocks, got ${buys.map((t) => t.symbol)}`);
+  const amounts = buys.map((t) => t.amount_usd);
+  assert(Math.max(...amounts) - Math.min(...amounts) < 0.05, "purchases should be split evenly");
+}
+
 function run(): void {
+  testStockPurchasesAreSpread();
+  testExplainStockFit();
+  testExplainFit();
   testSimulateScenario();
   testRecommendRebalance();
   testComputeFitScore();

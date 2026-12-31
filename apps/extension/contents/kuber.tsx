@@ -7,7 +7,7 @@ import { KuberBubble } from "../components/KuberBubble";
 import { type PanelChatMessage, KuberPanel } from "../components/KuberPanel";
 import { getOpeningGreeting } from "../lib/get-opening-greeting";
 import { collectPageContext, subscribePageContext, type PageContext } from "../lib/page-context";
-import { readKuberChatResponse } from "@investiq/kuber";
+import { kuberFallbackReply, streamKuberReply } from "@investiq/kuber";
 import {
   getBubblePosition,
   getVoiceEnabled,
@@ -46,6 +46,8 @@ function shouldInjectOnCurrentPage(): boolean {
 
   const host = current.hostname.toLowerCase();
   const port = current.port;
+  // Never read an inbox. Plasmo drops `exclude_matches`, so the script checks for itself.
+  if (host === "mail.google.com") return false;
   if ((host === "localhost" || host === "127.0.0.1") && port === "3000") return false;
   // Safety net for deployed InvestIQ pages in case APP_URL env is stale/missing.
   if (host === "invest-iq-kuber.netlify.app") return false;
@@ -100,6 +102,9 @@ function InvestiqBubbleApp({
     sx: number;
     sy: number;
   } | null>(null);
+  const dragStartRef = useRef({ x: 0, y: 0 });
+  /** True once the pointer has moved far enough to be a drag, so the click that ends it is ignored. */
+  const draggedRef = useRef(false);
   const speakTeardownRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -280,8 +285,7 @@ function InvestiqBubbleApp({
         await audio.play().catch(teardown);
         return;
       }
-      const errBody = await response.text().catch(() => "");
-      throw new Error(errBody || `Voice request failed with ${response.status}.`);
+      throw new Error(`Voice request failed with ${response.status}.`);
     } catch {
       setMessages((previous) => {
         const patched = [
@@ -290,7 +294,7 @@ function InvestiqBubbleApp({
             id: `voice-error-${Date.now()}`,
             speaker: "kuber",
             text:
-              "Voice playback failed. Browser fallback is disabled here so Kuber stays on the configured ElevenLabs voice only.",
+              "I could not play that out loud. You can still read it here.",
           } satisfies PanelChatMessage,
         ];
         messagesRef.current = patched;
@@ -338,6 +342,10 @@ function InvestiqBubbleApp({
         text: trimmedQuestion,
       };
 
+      // Read the page now: it may have changed since the last watcher update.
+      const page = collectPageContext();
+      setPageContext(page);
+
       const nextThread = [...messagesRef.current, userMessage];
       messagesRef.current = nextThread;
       setMessages(nextThread);
@@ -357,27 +365,24 @@ function InvestiqBubbleApp({
             mode: "extension",
             messages: toApiTurns(nextThread),
             context: {
-              title: pageContext.title,
-              url: pageContext.url,
-              excerpt: pageContext.excerpt,
-              classified: { badgeLabel: pageContext.classified.badgeLabel },
+              title: page.title,
+              url: page.url,
+              excerpt: page.excerpt,
+              classified: { badgeLabel: page.classified.badgeLabel },
             },
           }),
         });
 
-        if (!response.ok) {
-          const errBody = await response.text();
-          throw new Error(`${response.status}: ${errBody}`);
-        }
-
-        const answer = await readKuberChatResponse(response);
+        const { text, fallback, portfolio } = await streamKuberReply(response);
         setMessages((previous) => {
           const withKuber = [
             ...previous,
             {
               id: `kuber-${Date.now()}`,
               speaker: "kuber",
-              text: answer,
+              text,
+              prepared: fallback,
+              example: portfolio === "example",
             } satisfies PanelChatMessage,
           ];
           messagesRef.current = withKuber;
@@ -390,8 +395,8 @@ function InvestiqBubbleApp({
             {
               id: `fallback-${Date.now()}`,
               speaker: "kuber",
-              text:
-                "I cannot reach `/api/kuber/chat`. Run the Next.js app (`pnpm dev` in the repo root), add `GROQ_API_KEY` to `apps/web/.env`, and reload — or finish the scripted “Yes, explain (demo)” path on rate-policy pages.",
+              text: kuberFallbackReply(trimmedQuestion),
+              prepared: true,
             } satisfies PanelChatMessage,
           ];
           messagesRef.current = patched;
@@ -401,12 +406,14 @@ function InvestiqBubbleApp({
         setIsSending(false);
       }
     },
-    [pageContext]
+    []
   );
 
   function onBubblePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
     if (expandedRef.current || event.button !== 0) return;
 
+    draggedRef.current = false;
+    dragStartRef.current = { x: event.clientX, y: event.clientY };
     dragRef.current = {
       pointerId: event.pointerId,
       sx: event.clientX,
@@ -421,6 +428,8 @@ function InvestiqBubbleApp({
   function onPointerMoveGlob(event: PointerEvent) {
     const state = dragRef.current;
     if (!state || event.pointerId !== state.pointerId) return;
+    const fromStart = Math.hypot(event.clientX - dragStartRef.current.x, event.clientY - dragStartRef.current.y);
+    if (fromStart > 4) draggedRef.current = true;
     const dx = state.sx - event.clientX;
     /** `bottom` is distance from viewport bottom — match pointer motion like `dx`/`right`. */
     const dy = state.sy - event.clientY;
@@ -476,7 +485,10 @@ function InvestiqBubbleApp({
           showUnreadDot={unreadDot}
           bottomPx={bubbleBottom + bumpBottomV}
           rightPx={bubbleRight}
-          onClick={() => setExpanded(true)}
+          onClick={() => {
+            if (!draggedRef.current) setExpanded(true);
+            draggedRef.current = false;
+          }}
           onPointerDownDrag={onBubblePointerDown}
         />
       ) : null}
@@ -537,7 +549,8 @@ function mountBubbleHost() {
     "position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;";
   document.documentElement.appendChild(host);
 
-  const shadow = host.attachShadow({ mode: "open" });
+  // Closed, so scripts on the page cannot read the chat through `host.shadowRoot`.
+  const shadow = host.attachShadow({ mode: "closed" });
   const mountTarget = document.createElement("div");
   shadow.appendChild(mountTarget);
 

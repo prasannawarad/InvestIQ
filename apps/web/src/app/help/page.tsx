@@ -1,73 +1,79 @@
-"use client";
-
-import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { colors, typography } from "@investiq/ui/tokens";
+import { GLOSSARY } from "../../lib/glossary";
 import { investiqCardStyle } from "../../lib/investiqUi";
+import { Accordion } from "../components/Accordion";
 
-const glossary = [
-  { term: "P/E Ratio", def: "How much investors pay for each dollar of company earnings." },
-  { term: "Dividend Yield", def: "Annual dividend as a percentage of current price." },
-  { term: "Expense Ratio", def: "The fund management fee charged each year." },
-  { term: "Beta", def: "How much a holding moves compared with the market." },
-  { term: "Market Cap", def: "Total market value of a company&apos;s shares." },
-];
+const glossary = Object.entries(GLOSSARY).map(([title, body]) => ({ title, body }));
 
 const faqs = [
-  { q: "How often should I rebalance?", a: "Usually once or twice a year, or when drift exceeds 5%." },
-  { q: "What if markets crash?", a: "Volatility is normal. Scenario mode helps you evaluate actions before you trade." },
-  { q: "Can I change my risk profile?", a: "Yes, update it in Settings and re-check suggested allocation." },
+  {
+    title: "How often should I rebalance?",
+    body: "Once or twice a year is enough for most people. InvestIQ suggests it when part of your mix is 5 percentage points or more away from your plan.",
+  },
+  {
+    title: "What if markets crash?",
+    body: "Drops are a normal part of investing. Open Rebalance and pick a scenario to see what a fall would do to your own portfolio before you decide anything.",
+  },
+  {
+    title: "Can I change my risk level or my goals?",
+    body: "Yes. Your risk level is in Settings. Your goals and finances are in Profile.",
+  },
+  {
+    title: "Does InvestIQ buy or sell anything for me?",
+    body: "No. It is not connected to a broker. Confirming a change only updates the portfolio saved in InvestIQ.",
+  },
+  {
+    title: "Why does Kuber say an answer was prepared?",
+    body: "Kuber uses a live AI model when one is available. When it is not, you get an answer we wrote in advance, and we tell you so.",
+  },
+  {
+    title: "What happens when I use the microphone?",
+    body: "Your browser turns your speech into text, and some browsers send the audio to their own speech service to do it. The text goes into the message box, and nothing is sent to Kuber until you press send.",
+  },
 ];
 
 export default function HelpPage() {
-  const [gOpen, setGOpen] = useState<number | null>(null);
-  const [fOpen, setFOpen] = useState<number | null>(null);
-
   return (
     <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
       <div className="mx-auto max-w-[800px]">
         <h1 className="mb-8 text-4xl" style={{ color: colors.text, fontFamily: typography.serif }}>
-          Help Center
+          Help
         </h1>
 
-        <section className="mb-12">
-          <h2 className="mb-6 text-2xl" style={{ color: colors.text }}>Quick glossary</h2>
-          <div className="space-y-3">
-            {glossary.map((item, idx) => (
-              <article key={item.term} style={investiqCardStyle()}>
-                <button
-                  type="button"
-                  onClick={() => setGOpen(gOpen === idx ? null : idx)}
-                  className="flex w-full items-center justify-between px-6 py-4 text-left"
-                >
-                  <span style={{ color: colors.text }}>{item.term}</span>
-                  <ChevronDown className={`h-5 w-5 ${gOpen === idx ? "rotate-180" : ""}`} style={{ color: colors.accent }} />
-                </button>
-                {gOpen === idx ? <div className="px-6 pb-4 text-sm" style={{ color: colors.textMuted }}>{item.def}</div> : null}
-              </article>
-            ))}
-          </div>
+        <section id="glossary" className="mb-12 scroll-mt-20">
+          <h2 className="mb-6 text-2xl" style={{ color: colors.text }}>
+            Quick glossary
+          </h2>
+          <Accordion items={glossary} />
         </section>
 
         <section className="mb-12">
-          <h2 className="mb-6 text-2xl" style={{ color: colors.text }}>Frequently asked questions</h2>
-          <div className="space-y-3">
-            {faqs.map((item, idx) => (
-              <article key={item.q} style={investiqCardStyle()}>
-                <button
-                  type="button"
-                  onClick={() => setFOpen(fOpen === idx ? null : idx)}
-                  className="flex w-full items-center justify-between px-6 py-4 text-left"
-                >
-                  <span style={{ color: colors.text }}>{item.q}</span>
-                  <ChevronDown className={`h-5 w-5 ${fOpen === idx ? "rotate-180" : ""}`} style={{ color: colors.accent }} />
-                </button>
-                {fOpen === idx ? <div className="px-6 pb-4 text-sm" style={{ color: colors.textMuted }}>{item.a}</div> : null}
-              </article>
-            ))}
-          </div>
+          <h2 className="mb-6 text-2xl" style={{ color: colors.text }}>
+            Common questions
+          </h2>
+          <Accordion items={faqs} />
         </section>
 
+        <section className="p-6" style={investiqCardStyle()}>
+          <h2 className="mb-2 text-lg" style={{ color: colors.text }}>
+            Contact us
+          </h2>
+          <p className="text-sm" style={{ color: colors.textMuted }}>
+            InvestIQ is a hackathon project, so there is no support team. You can report a problem on{" "}
+            <Link
+              href="https://github.com/prasannawarad/InvestIQ/issues"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+              style={{ color: colors.accent }}
+            >
+              the project&apos;s GitHub page
+            </Link>
+            . Please do not share personal or financial details there. For advice about your own money, talk to a licensed
+            adviser.
+          </p>
+        </section>
       </div>
     </main>
   );

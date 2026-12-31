@@ -12,16 +12,28 @@ import {
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Mic, Send, Sparkles, X } from "lucide-react";
+import { Mic, Send, Sparkles, Square, Volume2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { colors, radii, shadows, typography } from "@investiq/ui/tokens";
 import { FLOATING_KUBER_VISIBILITY, type FloatingKuberVisibilityDetail } from "../../lib/floatingKuberEvents";
-import { KUBER_CUE_GROUPS, KUBER_EXTENSION_PAGE_CUES, readKuberChatResponse } from "@investiq/kuber";
+import { KUBER_CUE_GROUPS, kuberFallbackReply } from "@investiq/kuber";
 import { investiqFieldStyle, investiqFilterChipStyle } from "../../lib/investiqUi";
+import { streamChat } from "../../lib/kuberClient";
+import { rebalanceHrefFromPrompt } from "../../lib/promptRouting";
+import { joinTranscript } from "../../lib/speechInput";
 import { useKuberVoice } from "../../lib/useKuberVoice";
+import { useSpeechInput } from "../../lib/useSpeechInput";
 import { useAuth } from "./auth/AuthProvider";
 
-type ChatRow = { id: string; role: "kuber" | "user"; content: string };
+type ChatRow = {
+  id: string;
+  role: "kuber" | "user";
+  content: string;
+  /** The reply was prepared in advance, not written by the live model. */
+  fallback?: boolean;
+  /** The live model answered without the user's portfolio. */
+  general?: boolean;
+};
 
 function getFirstName(fullName: string | null | undefined): string {
   const name = fullName?.trim();
@@ -71,39 +83,26 @@ function toApiTurns(rows: ChatRow[]): { role: "user" | "assistant"; content: str
     .slice(-12);
 }
 
-const FLOATING_KUBER_CUE_GROUPS = [...KUBER_CUE_GROUPS, KUBER_EXTENSION_PAGE_CUES];
+
+/** Tab past either end of the dialog wraps round. Focus that has left it comes back in. */
+function keepTabInside(panel: HTMLElement, event: KeyboardEvent) {
+  const items = [...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), a[href]")];
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) return;
+  const current = document.activeElement;
+  const edge = event.shiftKey ? first : last;
+  if (current === edge || !panel.contains(current)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
 
 const HINT_MESSAGES = [
   "How's your portfolio today?",
   "Ask Kuber anything →",
   "See what changed today",
 ] as const;
-
-/** PROJECT_SPEC routing: scenario / drift language opens Rebalance instead of hallucinating trades in chat. */
-function rebalanceHrefFromPrompt(prompt: string): string | null {
-  const t = prompt.trim().toLowerCase();
-  if (!t) return null;
-
-  if (/market'?s?\s+(drop|fall|crash).{0,26}20|20\s*%/.test(t) || /^what if markets.*?20/.test(t)) {
-    return "/rebalance?source=scenario&name=market-drop-20";
-  }
-  if (/need \$?5,?000|\$5,?000\s+soon|\bwithdrawal\b.*\$5,?000\b/.test(t)) {
-    return "/rebalance?source=scenario&name=withdraw-20-percent";
-  }
-  if (/inflation.*(high|stays|sticky)/.test(t) || /\bsticky inflation\b/.test(t)) {
-    return "/rebalance?source=scenario&name=inflation-stays-high";
-  }
-  if (/\brebalance\b|allocation\s+drift|drift\s+allocation|too\s+risky.*\bstock\b|too\s+much\b.*equity\b/.test(t)) {
-    return "/rebalance?source=scenario";
-  }
-  if (/market'?s?\s+(drop|fall|crash).{0,26}30|30\s*%/.test(t)) {
-    return "/rebalance?source=scenario&name=market-drop-30";
-  }
-  if (/lose.{0,8}job|emergency.?fund.?job\b/.test(t)) {
-    return "/rebalance?source=scenario&name=lose-job-need-emergency";
-  }
-  return null;
-}
 
 export function FloatingKuber() {
   const { user } = useAuth();
@@ -118,7 +117,15 @@ export function FloatingKuber() {
   const chatRef = useRef<ChatRow[]>([]);
   const chatScrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const firstName = getFirstName(user?.user_metadata?.full_name);
-  const { isSpeaking, speak: speakLine, stop: stopSpeakPlayback } = useKuberVoice();
+  const { voiceEnabled, isSpeaking, speak: speakLine, stop: stopSpeakPlayback } = useKuberVoice();
+  const typedBeforeSpeechRef = useRef("");
+  const showHeard = useCallback((heard: string) => setMessage(joinTranscript(typedBeforeSpeechRef.current, heard)), []);
+  const speech = useSpeechInput(showHeard);
+  const { cancel: cancelSpeech } = speech;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const fabRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   const overlayTransition = reduceMotion ? { duration: 0 } : panelTransition;
 
@@ -172,14 +179,43 @@ export function FloatingKuber() {
     return () => window.removeEventListener("investiq:open-kuber", onOpen as EventListener);
   }, []);
 
+  /** `/home?ask=...` opens the panel with a question filled in. Used by the panic page, which has no widget. */
   useEffect(() => {
-    if (!isOpen) stopSpeakPlayback();
-  }, [isOpen, stopSpeakPlayback]);
+    const question = new URLSearchParams(window.location.search).get("ask");
+    if (!question) return;
+    // Not router.replace: Next drops it while the page is still loading.
+    window.history.replaceState(null, "", pathname);
+    window.dispatchEvent(new CustomEvent("investiq:open-kuber", { detail: { prompt: question.slice(0, 200) } }));
+  }, [pathname]);
+
+  useEffect(() => {
+    if (isOpen) return;
+    stopSpeakPlayback();
+    cancelSpeech();
+  }, [isOpen, stopSpeakPlayback, cancelSpeech]);
+
+  /** Keyboard users start in the message box, stay inside the dialog, close with Escape, and land back on the button. */
+  useEffect(() => {
+    if (!isOpen) {
+      if (wasOpenRef.current) fabRef.current?.focus();
+      wasOpenRef.current = false;
+      return;
+    }
+    wasOpenRef.current = true;
+    inputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsOpen(false);
+      if (event.key === "Tab" && panelRef.current) keepTabInside(panelRef.current, event);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen]);
 
   const submitChat = useCallback(
     async (trimmedPrompt: string) => {
       const trimmed = trimmedPrompt.trim();
       if (!trimmed || isSending) return;
+      cancelSpeech();
 
       const routed = rebalanceHrefFromPrompt(trimmed);
       if (routed) {
@@ -191,13 +227,17 @@ export function FloatingKuber() {
         const assistantRow: ChatRow = {
           id: `route-${Date.now()}`,
           role: "kuber",
-          content: "Let me walk you through that in Rebalance so the math stays deterministic — opening it now.",
+          content: "Let me open Rebalance, so you can see that with your own numbers.",
         };
         const nextThread = [...chatRef.current, userRow, assistantRow];
         chatRef.current = nextThread;
         setChatMessages(nextThread);
         setMessage("");
-        router.push(routed);
+        // Leave the line on screen long enough to read, then close so the next page can scroll.
+        window.setTimeout(() => {
+          setIsOpen(false);
+          router.push(routed);
+        }, 900);
         return;
       }
 
@@ -212,62 +252,34 @@ export function FloatingKuber() {
       setMessage("");
       setIsSending(true);
 
-      const abort =
-        typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-          ? AbortSignal.timeout(45_000)
-          : undefined;
+      const replyId = `kuber-${Date.now()}`;
+      const showReply = (content: string, fallback: boolean, general = false) => {
+        const others = chatRef.current.filter((row) => row.id !== replyId);
+        const updated: ChatRow[] = [...others, { id: replyId, role: "kuber", content, fallback, general }];
+        chatRef.current = updated;
+        setChatMessages(updated);
+      };
 
       try {
-        const response = await fetch("/api/kuber/chat", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          ...(abort ? { signal: abort } : {}),
-          body: JSON.stringify({
-            mode: "floating",
-            stream: true,
+        await streamChat(
+          {
             messages: toApiTurns(nextThread),
             context: {
-              title: typeof document !== "undefined" ? document.title : "InvestIQ",
-              url: typeof window !== "undefined" ? window.location.href : "",
+              title: document.title,
+              url: window.location.href,
               excerpt: excerptFromDom(),
               classified: { badgeLabel: "In InvestIQ app" },
             },
-          }),
-        });
-
-        if (!response.ok) {
-          const errBody = await response.text();
-          throw new Error(`${response.status}: ${errBody}`);
-        }
-
-        const answer = await readKuberChatResponse(response);
-        setChatMessages((prev) => {
-          const updated: ChatRow[] = [
-            ...prev,
-            { id: `kuber-${Date.now()}`, role: "kuber", content: answer },
-          ];
-          chatRef.current = updated;
-          return updated;
-        });
+          },
+          (reply) => showReply(reply.text, reply.fallback, reply.portfolio === "none"),
+        );
       } catch {
-        setChatMessages((prev) => {
-          const updated: ChatRow[] = [
-            ...prev,
-            {
-              id: `fallback-${Date.now()}`,
-              role: "kuber",
-              content:
-                "I could not reach the chat service. Check `GROQ_API_KEY` in `apps/web/.env` and that this page can call `/api/kuber/chat`.",
-            },
-          ];
-          chatRef.current = updated;
-          return updated;
-        });
+        showReply(kuberFallbackReply(trimmed), true);
       } finally {
         setIsSending(false);
       }
     },
-    [isSending, router],
+    [isSending, router, cancelSpeech],
   );
 
   const showCueChips = !chatMessages.some((message) => message.role === "user");
@@ -328,6 +340,7 @@ export function FloatingKuber() {
                 <motion.button
                   key="kuber-backdrop"
                   type="button"
+                  tabIndex={-1}
                   aria-label="Close Kuber backdrop"
                   className="fixed inset-0 cursor-default bg-transparent"
                   style={{
@@ -344,6 +357,7 @@ export function FloatingKuber() {
 
                 <motion.div
                   key="kuber-panel"
+                  ref={panelRef}
                   className="fixed bottom-6 right-6 flex h-[520px] max-h-[calc(100vh-3rem)] w-[min(100vw-1.75rem,26rem)] flex-col overflow-hidden ring-2"
                   style={{
                     zIndex: Z_PANEL,
@@ -384,7 +398,7 @@ export function FloatingKuber() {
                         </div>
                         <div className="flex items-center gap-1 text-[11px] opacity-90">
                           <Sparkles className="h-3 w-3 shrink-0" />
-                          <span>Guidance layer</span>
+                          <span>Your money guide</span>
                         </div>
                       </div>
                     </div>
@@ -426,18 +440,27 @@ export function FloatingKuber() {
                                   >
                                     {chat.content}
                                   </div>
-                                  {chat.role === "kuber" ? (
+                                  {chat.fallback || chat.general ? (
+                                    <div className="mt-1 text-[11px]" style={{ color: colors.textMuted }}>
+                                      {chat.fallback
+                                        ? "Prepared answer. Live replies are unavailable right now."
+                                        : "General answer. I could not load your portfolio just now."}
+                                    </div>
+                                  ) : null}
+                                  {chat.role === "kuber" && voiceEnabled ? (
                                     <button
                                       type="button"
-                                      className="mt-1.5 rounded-lg px-2.5 py-1 text-[12px] font-semibold ring-1 transition-colors hover:bg-white/[0.04]"
+                                      className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-semibold border transition-colors hover:bg-white/[0.04]"
                                       style={{
                                         borderColor: colors.border,
                                         color: colors.accent,
                                       }}
-                                      aria-label="Read this reply aloud"
+                                      aria-label="Listen to this reply"
+                                      disabled={isSending}
                                       onClick={() => void speakLine(chat.content)}
                                     >
-                                      Speak
+                                      <Volume2 className="h-3.5 w-3.5" aria-hidden />
+                                      Listen
                                     </button>
                                   ) : null}
                                 </div>
@@ -451,7 +474,7 @@ export function FloatingKuber() {
                             className="border-t pt-4"
                             style={{ borderColor: colors.border }}
                           >
-                            {FLOATING_KUBER_CUE_GROUPS.map((group) => (
+                            {KUBER_CUE_GROUPS.map((group) => (
                               <div key={group.label} className="mb-4 last:mb-0">
                                 <div className="mb-2 text-xs uppercase tracking-wide" style={{ color: colors.textMuted }}>
                                   {group.label}
@@ -462,7 +485,7 @@ export function FloatingKuber() {
                                       key={chip}
                                       type="button"
                                       disabled={isSending}
-                                      className="ring-1 transition-transform hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+                                      className="transition-transform hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
                                       style={{
                                         ...investiqFilterChipStyle(false),
                                         fontSize: "12px",
@@ -493,33 +516,69 @@ export function FloatingKuber() {
                     }}
                   >
                     <div className="mb-2 flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-1 disabled:cursor-not-allowed disabled:opacity-40"
-                        style={{
-                          backgroundColor: colors.surface,
-                          borderColor: colors.border,
-                        }}
-                        aria-label="Speak last Kuber reply"
-                        title={isSpeaking ? "Stop the active Kuber voice playback" : "Read the latest Kuber reply aloud"}
-                        disabled={!lastKuberReply || isSending}
-                        onClick={() => {
-                          if (isSpeaking) {
+                      {speech.supported ? (
+                        <button
+                          type="button"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border disabled:cursor-not-allowed disabled:opacity-40"
+                          style={{
+                            backgroundColor: speech.listening ? colors.accent : colors.surface,
+                            borderColor: colors.border,
+                          }}
+                          aria-label={speech.listening ? "Stop listening" : "Speak your question"}
+                          aria-pressed={speech.listening}
+                          title={speech.listening ? "Stop listening" : "Speak your question"}
+                          disabled={isSending}
+                          onClick={() => {
+                            if (speech.listening) {
+                              speech.stop();
+                              return;
+                            }
                             stopSpeakPlayback();
-                            return;
-                          }
-                          if (lastKuberReply) void speakLine(lastKuberReply);
-                        }}
-                      >
-                        <Mic className="h-4 w-4" style={{ color: colors.accent }} />
-                      </button>
+                            typedBeforeSpeechRef.current = message;
+                            speech.start();
+                          }}
+                        >
+                          <Mic className="h-4 w-4" style={{ color: speech.listening ? colors.onAccent : colors.accent }} />
+                        </button>
+                      ) : null}
+                      {voiceEnabled ? (
+                        <button
+                          type="button"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border disabled:cursor-not-allowed disabled:opacity-40"
+                          style={{
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                          }}
+                          aria-label={isSpeaking ? "Stop reading aloud" : "Read the last reply aloud"}
+                          title={isSpeaking ? "Stop reading aloud" : "Read the last reply aloud"}
+                          disabled={!lastKuberReply || isSending}
+                          onClick={() => {
+                            if (isSpeaking) {
+                              stopSpeakPlayback();
+                              return;
+                            }
+                            if (lastKuberReply) void speakLine(lastKuberReply);
+                          }}
+                        >
+                          {isSpeaking ? (
+                            <Square className="h-4 w-4" style={{ color: colors.accent }} />
+                          ) : (
+                            <Volume2 className="h-4 w-4" style={{ color: colors.accent }} />
+                          )}
+                        </button>
+                      ) : null}
                       <input
+                        ref={inputRef}
                         type="text"
                         name="floating-kuber-message"
                         id="floating-kuber-message"
                         value={message}
-                        onChange={(event) => setMessage(event.target.value)}
-                        placeholder="Ask Kuber…"
+                        onChange={(event) => {
+                          cancelSpeech();
+                          setMessage(event.target.value);
+                        }}
+                        aria-label="Your question for Kuber"
+                        placeholder={speech.listening ? "Listening…" : "Ask Kuber…"}
                         className="flex-1 rounded-full outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-[var(--investiq-accent)]/40"
                         style={{
                           ...investiqFieldStyle(),
@@ -552,12 +611,20 @@ export function FloatingKuber() {
                         )}
                       </button>
                     </div>
+                    <p
+                      className={speech.error ? "mb-2 text-xs" : "sr-only"}
+                      role="status"
+                      style={{ color: colors.amber }}
+                    >
+                      {speech.error ?? (speech.listening ? "Listening" : "")}
+                    </p>
                     <Link
                       href="/Kuber"
+                      onClick={() => setIsOpen(false)}
                       className="inline-flex items-center gap-1 text-xs font-medium hover:underline"
                       style={{ color: colors.accent }}
                     >
-                      Open full Kuber workspace →
+                      Find new investments with Kuber →
                     </Link>
                   </div>
                 </motion.div>
@@ -575,23 +642,28 @@ export function FloatingKuber() {
           className="fixed bottom-6 right-6"
           style={{ zIndex: Z_FAB, width: "3.65rem", height: "3.65rem" }}
         >
-          {/* Pulse ring 1 */}
-          <motion.div
-            className="absolute inset-0 rounded-full"
-            style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
-            animate={{ scale: [1, 1.88], opacity: [0.55, 0] }}
-            transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut" }}
-          />
-          {/* Pulse ring 2 — offset for double-ping feel */}
-          <motion.div
-            className="absolute inset-0 rounded-full"
-            style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
-            animate={{ scale: [1, 1.88], opacity: [0.4, 0] }}
-            transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut", delay: 0.3 }}
-          />
+          {reduceMotion ? null : (
+            <>
+              {/* Pulse ring 1 */}
+              <motion.div
+                className="absolute inset-0 rounded-full"
+                style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
+                animate={{ scale: [1, 1.88], opacity: [0.55, 0] }}
+                transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut" }}
+              />
+              {/* Pulse ring 2 — offset for double-ping feel */}
+              <motion.div
+                className="absolute inset-0 rounded-full"
+                style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
+                animate={{ scale: [1, 1.88], opacity: [0.4, 0] }}
+                transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut", delay: 0.3 }}
+              />
+            </>
+          )}
 
           {/* FAB button */}
           <button
+            ref={fabRef}
             type="button"
             onClick={() => setIsOpen(true)}
             className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full ring-[3px] transition-[filter] duration-200 hover:brightness-110 active:scale-[0.97]"

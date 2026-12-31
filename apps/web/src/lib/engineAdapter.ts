@@ -76,13 +76,42 @@ export function mapDashboardToPortfolio(data: SupabaseDashboardData): Portfolio 
   const byAsset = asRecord(allocation.by_asset_class);
   const targetAllocation = asRecord(allocation.target_allocation);
 
+  const holdings = data.holdings.map((holding) => ({
+    holding_id: holding.external_holding_id || holding.id,
+    symbol: holding.symbol,
+    name: holding.name,
+    asset_class: (
+      holding.asset_class === "equity" ||
+      holding.asset_class === "debt" ||
+      holding.asset_class === "gold" ||
+      holding.asset_class === "cash"
+        ? holding.asset_class
+        : "equity"
+    ) as "equity" | "debt" | "gold" | "cash",
+    subcategory: holding.subcategory,
+    sector: holding.sector,
+    quantity: toNumber(holding.quantity),
+    avg_buy_price: toNumber(holding.avg_buy_price),
+    current_price: toNumber(holding.current_price),
+    current_value: toNumber(holding.current_value),
+    unrealized_pnl: toNumber(holding.unrealized_pnl),
+    unrealized_pnl_percent: toNumber(holding.unrealized_pnl_percent),
+    weight_in_portfolio: toNumber(holding.weight_in_portfolio),
+    metadata: (holding.metadata as JsonRecord | null) ?? undefined,
+  }));
+
+  const sumHoldings = holdings.reduce((s, h) => s + Math.max(0, h.current_value), 0);
+  const summaryTotal = toNumber(summary.total_value);
+  /** Prefer sum of positions so Kuber, engine, and UI agree when `summary` JSON lags holdings. */
+  const total_value = sumHoldings > 0 ? Math.round(sumHoldings * 100) / 100 : summaryTotal;
+
   return {
     portfolio_id: data.portfolio.external_portfolio_id || data.portfolio.id,
     user_id: data.profile.id,
     as_of: data.portfolio.as_of,
     currency: data.portfolio.currency,
     summary: {
-      total_value: toNumber(summary.total_value),
+      total_value,
       total_invested: toNumber(summary.total_invested),
       total_returns: toNumber(summary.total_returns),
       returns_percent: toNumber(summary.returns_percent),
@@ -105,28 +134,7 @@ export function mapDashboardToPortfolio(data: SupabaseDashboardData): Portfolio 
       },
       drift_from_target: toNumber(allocation.drift_from_target),
     },
-    holdings: data.holdings.map((holding) => ({
-      holding_id: holding.external_holding_id || holding.id,
-      symbol: holding.symbol,
-      name: holding.name,
-      asset_class:
-        holding.asset_class === "equity" ||
-        holding.asset_class === "debt" ||
-        holding.asset_class === "gold" ||
-        holding.asset_class === "cash"
-          ? holding.asset_class
-          : "equity",
-      subcategory: holding.subcategory,
-      sector: holding.sector,
-      quantity: toNumber(holding.quantity),
-      avg_buy_price: toNumber(holding.avg_buy_price),
-      current_price: toNumber(holding.current_price),
-      current_value: toNumber(holding.current_value),
-      unrealized_pnl: toNumber(holding.unrealized_pnl),
-      unrealized_pnl_percent: toNumber(holding.unrealized_pnl_percent),
-      weight_in_portfolio: toNumber(holding.weight_in_portfolio),
-      metadata: (holding.metadata as JsonRecord | null) ?? undefined,
-    })),
+    holdings,
   };
 }
 
