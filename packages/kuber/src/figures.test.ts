@@ -43,7 +43,7 @@ describe("unsupportedFigures", () => {
   it("rejects invented, over-rounded or mislabelled figures", () => {
     expect(bad("Pay $350.")).toEqual(["$350"]);
     expect(bad("You could earn 8% a year.")).toEqual(["8%"]);
-    expect(bad("Your goal is 9 months closer.")).toEqual(["9 months"]);
+    expect(bad("Your goal is 9 months closer.")).toEqual(["9 months", "sooner"]);
     expect(bad("That is about twelve percent.")).toEqual(["twelve percent"]);
     expect(bad("Stocks fall to 58.5%.")).toEqual(["58.5%"]);
     expect(bad("300% of your money")).toEqual(["300%"]);
@@ -83,7 +83,10 @@ describe("on a real plan", async () => {
   it.each([
     "Tax is $400.", "Fees are $175.", "You should buy $175 of Johnson & Johnson.", "You would sell $210 of the bond fund.",
     "Stocks go from 57% to 65%.", "Your portfolio goes from $4,308 to $5,000.", "Bonds go from 65% to 57%.", "You will earn 25% a year.",
-    "Your goals come sooner.", `Retirement comes about ${retirement.delta_months} months sooner.`, `Your house goal is ${retirement.delta_months} months later.`,
+    "Your goals come sooner.",
+    "It would move your house-down-payment goal a month closer and your retirement goal four months closer.",
+    `Retirement comes ${retirement.delta_months} months closer.`, `Retirement is ${retirement.delta_months} months nearer.`, "This gets you to your goals faster.",
+    `Retirement moves forward by ${retirement.delta_months} months.`, "This brings you closer to retirement.", `Retirement comes about ${retirement.delta_months} months sooner.`, `Your house goal is ${retirement.delta_months} months later.`,
   ])("blocks a real figure used wrongly: %s", (text) => {
     expect(unsupportedFigures(text, figures)).not.toEqual([]);
   });
@@ -93,9 +96,24 @@ describe("on a real plan", async () => {
     "Your $5,000 would become about $4,300.", "That is a 14% drop.", "It costs about $4 in tax and $0 in fees.", "That is roughly $700 less.",
     "The S&P 500 falls 20%.", "That leaves you with $4,996.", "That leaves you with $4,995.77.", "You would sell $425 in all.",
     "Your portfolio goes from $5,000 to about $4,996.", "You save $500 a month across 2 goals.",
-    `Retirement is about ${retirement.delta_months} months later.`, `House moves ${house.delta_months} month${house.delta_months === 1 ? "" : "s"} later.`,
+    `Retirement is about ${retirement.delta_months} months later.`, "This moves your mix closer to your target.", "Cash can be reached faster than stocks.", `House moves ${house.delta_months} month${house.delta_months === 1 ? "" : "s"} later.`,
   ])("allows a true sentence: %s", (text) => {
     expect(unsupportedFigures(text, figures)).toEqual([]);
+  });
+});
+
+describe("goal direction", () => {
+  const later = allowedFigures({ months: [1, 4], goals: [{ names: ["house"], delta: 1 }, { names: ["retirement"], delta: 4 }] });
+  const sooner = allowedFigures({ months: [1, 4], goals: [{ names: ["house"], delta: -1 }, { names: ["retirement"], delta: -4 }] });
+
+  it("blocks the reply seen on the live site, which called a delay 'closer'", () => {
+    const reply = "It would move your house-down-payment goal a month closer and your retirement goal four months closer.";
+    expect(bad(reply, later)).not.toEqual([]);
+    expect(bad(reply, sooner)).toEqual([]);
+  });
+
+  it("allows 'closer' for the target mix in a sentence about a delay", () => {
+    expect(bad("This moves you closer to your target mix, but retirement comes 4 months later.", later)).toEqual([]);
   });
 });
 

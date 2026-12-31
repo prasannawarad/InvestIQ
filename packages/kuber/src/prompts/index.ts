@@ -37,4 +37,4 @@ export const KUBER_JARGON_PROMPT = (term: string) =>
   `The user tapped a finance term: "${term}". Explain what it means in plain words, what it tells you, and what it means for this user, using one of their holdings if it fits. Up to five sentences.`;
 
 export const KUBER_NARRATION_PROMPT = (engineResultJson: string) =>
-  `InvestIQ's engine produced the result below. Explain it to the user in four to seven short sentences: what would change, why, what it costs, and what it does to their goals. Use figures exactly as they appear, written as digits with $ or %. Do not add, subtract or work out new ones. Say that nothing changes until they confirm.\n\n${engineResultJson}`;
+  `InvestIQ's engine produced the result below. Explain it to the user in four to seven short sentences: what would change, why, what it costs, and what it does to their goals. Use figures exactly as they appear, written as digits with $ or %. Do not add, subtract or work out new ones. In goal_impacts, a delta_months above 0 means the goal is reached that many months later, and below 0 means sooner. Say that nothing changes until they confirm.\n\n${engineResultJson}`;
