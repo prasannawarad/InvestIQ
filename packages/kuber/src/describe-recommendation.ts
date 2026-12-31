@@ -46,7 +46,7 @@ export function describeRecommendation(rec: RebalanceRecommendation, scenario?: 
   if (scenario && BUILDS_CASH.includes(scenario.scenario)) {
     lines.push("This plan gets cash ready first. It does not take any money out.");
   }
-  lines.push(`The suggestion is to ${joinList(rec.trades.map((t) => `${t.action} ${usd(t.amount_usd)} of ${t.name}`))}.`);
+  lines.push(`The suggestion is to ${joinList(rec.trades.map((t) => `${t.action} ${usd(t.amount_usd)} of ${t.name}`))}.`.replace(/\.\.$/, ".")); // "JPMorgan Chase & Co." already ends in one
 
   const shift = Object.keys(CLASS_NAMES)
     .map((key) => ({ key, from: Math.round(rec.before_allocation[key] ?? 0), to: Math.round(rec.after_allocation[key] ?? 0) }))

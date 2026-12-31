@@ -119,6 +119,13 @@ describe("verifiedSentences", () => {
 });
 
 describe("describeRecommendation", () => {
+  it("does not double the full stop after a name that ends in one", () => {
+    const [trade] = recommendation.trades;
+    const text = describeRecommendation({ ...recommendation, trades: [{ ...trade, name: "JPMorgan Chase & Co." }] });
+    expect(text).toContain("JPMorgan Chase & Co. ");
+    expect(text).not.toContain("..");
+  });
+
   it("only uses figures that pass its own check, for every engine mode", async () => {
     const demo = await loadDemoData();
     const portfolio = demo.portfolio as Portfolio;
