@@ -22,6 +22,8 @@ import { streamNarration } from "../../lib/kuberClient";
 import { assumptionText, paceText, shiftText } from "../../lib/goalPace";
 import { formatUsd } from "../../lib/format";
 import { useKuberVoice } from "../../lib/useKuberVoice";
+import { NoRealTrades } from "../components/DemoNotice";
+import { TryDemoButton } from "../components/TryDemoButton";
 import { PortfolioChangedError, userMessage } from "../../lib/userError";
 
 type Mode = "Drift" | "Scenario" | "Panic";
@@ -343,9 +345,12 @@ function RebalancePageContent() {
           </p>
         ) : null}
         {!model ? (
-          <p role="status" style={{ color: error ? colors.coral : colors.textMuted }}>
-            {error ?? "Working out your plan..."}
-          </p>
+          <div>
+            <p role="status" style={{ color: error ? colors.coral : colors.textMuted }}>
+              {error ?? "Working out your plan..."}
+            </p>
+            {error ? <TryDemoButton className="mt-4" /> : null}
+          </div>
         ) : (
         <>
         <section
@@ -542,6 +547,7 @@ function RebalancePageContent() {
               Cancel
             </button>
           </div>
+          <NoRealTrades className="mt-3" />
         </section>
         </>
         )}

@@ -23,7 +23,7 @@ export function HoldingCard({ holding, fitScore }: { holding: Holding; fitScore:
   const fitColor = fitScoreColor(fitScore);
   const type = sizeLabel(holding.subcategory);
   const cardSurface = investiqCardStyle();
-  const needsAttention = fitScore < 80;
+  const needsAttention = fitScore < 70;
 
   return (
     <article

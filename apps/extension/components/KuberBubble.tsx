@@ -8,6 +8,7 @@ const HINT_MESSAGES = [
 ] as const;
 
 const PULSE_CSS = `
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 @keyframes kuber-ping {
   0%   { transform: scale(1);    opacity: 0.55; }
   28%  { transform: scale(1.88); opacity: 0;    }

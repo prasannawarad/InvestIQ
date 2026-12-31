@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { colors, typography } from "@investiq/ui/tokens";
 import { investiqCardStyle } from "../../lib/investiqUi";
+import { DemoNotice } from "../components/DemoNotice";
 
 const options = [
   {
@@ -53,6 +54,7 @@ export default function PanicPage() {
               </Link>
             ))}
           </div>
+          <DemoNotice className="mt-8" />
         </div>
       </div>
     </main>

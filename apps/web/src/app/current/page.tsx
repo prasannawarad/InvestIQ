@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Holding } from "@investiq/data";
-import { computeFitScore } from "@investiq/engine";
+import { computeFitScore, explainStockFit } from "@investiq/engine";
 import { colors, typography } from "@investiq/ui/tokens";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../lib/engineAdapter";
 import { investiqTabStyle } from "../../lib/investiqUi";
@@ -29,11 +29,17 @@ export default function CurrentPage() {
   const holdings = data ? mapDashboardToPortfolio(data).holdings : [];
   const shown = holdings.filter((holding) => filter === "All" || bucketOf(holding) === filter);
 
+  const stockNote = profile ? explainStockFit(holdings, profile) : null;
+
   return (
     <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
-      <h1 className="mb-8 text-4xl" style={{ color: colors.text, fontFamily: typography.serif }}>
+      <h1 className="mb-3 text-4xl" style={{ color: colors.text, fontFamily: typography.serif }}>
         Your holdings
       </h1>
+      <p className="mb-8 max-w-[720px] text-sm leading-relaxed" style={{ color: colors.textMuted }}>
+        The fit score shows how well each holding suits your risk level and goals. 80 or more is a strong fit, 70 to 79 is
+        good, and lower is worth a look. {stockNote}
+      </p>
 
       <div className="mb-8 flex flex-wrap gap-3">
         {filters.map((item) => (

@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { colors } from "@investiq/ui/tokens";
 import { FLOATING_KUBER_VISIBILITY, type FloatingKuberVisibilityDetail } from "../../../lib/floatingKuberEvents";
@@ -12,7 +12,7 @@ const ORB_HALO = `radial-gradient(circle at 30% 30%, rgba(45, 212, 191, 0.58), t
 const ORB_SHELL = `linear-gradient(145deg, rgba(10,17,25,0.97) 0%, rgba(8,12,19,0.93) 45%, rgba(10,17,25,0.95) 100%)`;
 const ORB_CORE = `linear-gradient(160deg, ${colors.accent} 0%, #2f5f56 55%, rgba(74, 222, 147, 0.66) 110%)`;
 
-/** Static snapshot when floating chat is open — no blur / no JS animation drivers. */
+/** Still version, for when the chat is open or the user asked for less motion. */
 function KuberOrbStatic({ size, dim }: { size: "sm" | "md" | "lg"; dim: number }) {
   const fontSize = size === "lg" ? "3.25rem" : size === "md" ? "2.25rem" : "1.5rem";
   return (
@@ -50,6 +50,7 @@ function KuberOrbStatic({ size, dim }: { size: "sm" | "md" | "lg"; dim: number }
 /** Futuristic halo + letter mark for Kuber (no “Sage” — product name is Kuber). */
 export function KuberOrb({ size = "md", className = "" }: { size?: "sm" | "md" | "lg"; className?: string }) {
   const dim = size === "lg" ? 160 : size === "md" ? 112 : 72;
+  const reduceMotion = useReducedMotion();
   const [floatingChatOpen, setFloatingChatOpen] = useState(false);
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export function KuberOrb({ size = "md", className = "" }: { size?: "sm" | "md" |
     return () => window.removeEventListener(FLOATING_KUBER_VISIBILITY, onVis as EventListener);
   }, []);
 
-  if (floatingChatOpen) {
+  if (floatingChatOpen || reduceMotion) {
     return (
       <div className={`relative shrink-0 ${className}`} style={{ contain: "layout paint", borderRadius: "9999px" }}>
         <KuberOrbStatic size={size} dim={dim} />

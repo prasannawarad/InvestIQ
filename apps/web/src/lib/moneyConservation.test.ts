@@ -5,7 +5,7 @@ import type { RebalanceRecommendation } from "@investiq/data";
 import { planRebalance } from "./applyRebalanceCommit";
 import { getDemoFixtures } from "./demoFixtures";
 import { mapDashboardToPortfolio } from "./engineAdapter";
-import type { PortfolioChange } from "./portfolioMath";
+import { buildPortfolioChange, type PortfolioChange } from "./portfolioMath";
 import { PortfolioChangedError } from "./userError";
 import type { HoldingRow, SupabaseDashboardData } from "./supabaseData";
 
@@ -172,4 +172,12 @@ describe("one plan at a time", () => {
     const saved = confirm(noCash, { source: "scenario", scenario: "withdraw-20-percent" })!;
     expect(saved.holdings.find((h) => h.asset_class === "cash")).toMatchObject({ symbol: "CASH_RESERVE", unrealized_pnl: 0 });
   });
+});
+
+it("keeps the date of the last market move when a rebalance moves the as-of date", async () => {
+  const data = await getDemoFixtures();
+  const once = buildPortfolioChange(data, data.holdings, "2026-12-30T10:00:00.000Z");
+  expect(once.portfolio.summary.day_change_as_of).toBe(data.portfolio.as_of);
+  const later = { ...data, portfolio: { ...data.portfolio, ...once.portfolio } };
+  expect(buildPortfolioChange(later, data.holdings, "2026-12-31T10:00:00.000Z").portfolio.summary.day_change_as_of).toBe(data.portfolio.as_of);
 });

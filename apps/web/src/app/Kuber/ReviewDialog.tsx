@@ -1,5 +1,6 @@
 "use client";
 
+import { NoRealTrades } from "../components/DemoNotice";
 import { Cell, Pie, PieChart } from "recharts";
 import { colors } from "@investiq/ui/tokens";
 import type { DiscoveryBasketLine } from "../../lib/applyDiscoveryCommit";
@@ -89,6 +90,7 @@ export function ReviewDialog({
       <p className="mt-5 text-xs" style={{ color: colors.textMuted }}>
         These are made-up investments. Confirming updates your InvestIQ portfolio and does not buy anything.
       </p>
+      <NoRealTrades className="mt-4" />
     </Modal>
   );
 }

@@ -642,20 +642,24 @@ export function FloatingKuber() {
           className="fixed bottom-6 right-6"
           style={{ zIndex: Z_FAB, width: "3.65rem", height: "3.65rem" }}
         >
-          {/* Pulse ring 1 */}
-          <motion.div
-            className="absolute inset-0 rounded-full"
-            style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
-            animate={{ scale: [1, 1.88], opacity: [0.55, 0] }}
-            transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut" }}
-          />
-          {/* Pulse ring 2 — offset for double-ping feel */}
-          <motion.div
-            className="absolute inset-0 rounded-full"
-            style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
-            animate={{ scale: [1, 1.88], opacity: [0.4, 0] }}
-            transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut", delay: 0.3 }}
-          />
+          {reduceMotion ? null : (
+            <>
+              {/* Pulse ring 1 */}
+              <motion.div
+                className="absolute inset-0 rounded-full"
+                style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
+                animate={{ scale: [1, 1.88], opacity: [0.55, 0] }}
+                transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut" }}
+              />
+              {/* Pulse ring 2 — offset for double-ping feel */}
+              <motion.div
+                className="absolute inset-0 rounded-full"
+                style={{ border: `2px solid ${colors.accent}`, pointerEvents: "none" }}
+                animate={{ scale: [1, 1.88], opacity: [0.4, 0] }}
+                transition={{ duration: 0.85, repeat: Number.POSITIVE_INFINITY, repeatDelay: 2.15, ease: "easeOut", delay: 0.3 }}
+              />
+            </>
+          )}
 
           {/* FAB button */}
           <button

@@ -3,6 +3,7 @@ import {
   computeFitScore,
   computeGoalImpact,
   explainFit,
+  explainStockFit,
   generateMatches,
   recommendRebalance,
   simulateScenario,
@@ -219,7 +220,19 @@ function testExplainFit(): void {
   assert(explainFit(holding, { ...sampleUser, goals: [] }).length === 2, "no goals means no goal reason");
 }
 
+function testExplainStockFit(): void {
+  const inYears = (years: number) => `${new Date().getFullYear() + years}-06-01`;
+  const withGoal = (years: number) => ({ ...sampleUser, goals: [{ ...sampleUser.goals[0], name: "House", target_date: inYears(years) }] });
+  const near = explainStockFit(samplePortfolio.holdings, withGoal(2));
+  assert(near?.includes(`"House" is due in ${new Date().getFullYear() + 2}`) ?? false, "a near goal should be named");
+  const stock = samplePortfolio.holdings.find((h) => h.asset_class === "equity")!;
+  assert(near!.includes(String(computeFitScore(stock, withGoal(2)))), "the note should quote the real score");
+  assert(explainStockFit(samplePortfolio.holdings, withGoal(12)) === null, "a far goal is not the reason");
+  assert(explainStockFit([], withGoal(2)) === null, "no stocks means no note");
+}
+
 function run(): void {
+  testExplainStockFit();
   testExplainFit();
   testSimulateScenario();
   testRecommendRebalance();

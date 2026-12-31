@@ -146,7 +146,15 @@ export function buildPortfolioChange(
     userId: data.portfolio.user_id,
     portfolio: {
       as_of: nowIso,
-      summary: { ...prevSummary, total_value, total_invested, total_returns, returns_percent },
+      summary: {
+        ...prevSummary,
+        // The day change belongs to the last price update, not to the moment of this trade.
+        day_change_as_of: prevSummary.day_change_as_of ?? data.portfolio.as_of,
+        total_value,
+        total_invested,
+        total_returns,
+        returns_percent,
+      },
       allocation: { ...prevAllocation, by_asset_class, target_allocation, drift_from_target },
       updated_at: nowIso,
     },

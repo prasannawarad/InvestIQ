@@ -281,6 +281,23 @@ export function explainFit(holding: Holding, userProfile: UserProfile): FitReaso
   return reasons;
 }
 
+/** Why the user's stocks score lower than they might expect. Null when a near goal is not the reason. */
+export function explainStockFit(holdings: Holding[], userProfile: UserProfile): string | null {
+  const stocks = holdings.filter((holding) => holding.asset_class === "equity");
+  if (stocks.length === 0 || fitParts(stocks[0], userProfile).horizonFit >= 78) return null;
+  const now = new Date();
+  const soonest = userProfile.goals
+    .filter((goal) => monthsBetween(now, goal.target_date) > 0)
+    .sort((a, b) => a.target_date.localeCompare(b.target_date))[0];
+  if (!soonest) return null;
+  const scores = stocks.map((stock) => computeFitScore(stock, userProfile));
+  const [low, high] = [Math.min(...scores), Math.max(...scores)];
+  return (
+    `Your stocks score ${low === high ? low : `${low} to ${high}`} because your goal "${soonest.name}" is due in ${soonest.target_date.slice(0, 4)}. ` +
+    "Stocks can swing a lot in a few years, so they suit that goal less well. This is not a reason to sell on its own."
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Portfolio health — aggregate of per-holding fit, allocation alignment, breadth
 // ---------------------------------------------------------------------------

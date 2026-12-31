@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { MotionConfig } from "framer-motion";
 import { colors, typography } from "@investiq/ui/tokens";
 import { Sidebar } from "../Sidebar";
 import { FloatingKuber } from "../FloatingKuber";
+import { DemoNotice } from "../DemoNotice";
 import { useAuth } from "./AuthProvider";
 
 const protectedPrefixes = [
@@ -57,12 +59,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       {showChrome ? <Sidebar /> : null}
+      {showChrome ? <DemoNotice className="px-4 pt-4 sm:px-6 md:ml-60 md:px-8" /> : null}
       {children}
       {/* Room to scroll the last controls clear of the Kuber button on phones. */}
       {showChrome ? <div aria-hidden className="h-20 md:hidden" /> : null}
       {showChrome ? <FloatingKuber /> : null}
-    </>
+    </MotionConfig>
   );
 }

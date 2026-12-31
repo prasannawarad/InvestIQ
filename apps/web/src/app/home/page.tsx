@@ -10,9 +10,9 @@ import { HoldingCard } from "../components/HoldingCard";
 import { JourneyAreaChart } from "../components/investiq/JourneyAreaChart";
 import { KuberOrb } from "../components/investiq/KuberOrb";
 import { PortfolioStatDeck } from "../components/investiq/PortfolioStatDeck";
-import { describeDayChange, healthSentence } from "../../lib/dayChange";
+import { describeDayChange, formatMoment, healthSentence } from "../../lib/dayChange";
+import { exampleHistory, PERIODS, type Period } from "../../lib/exampleHistory";
 import { formatUsd } from "../../lib/format";
-import { formatDay } from "../../lib/profileForm";
 import type { HoldingRow, MarketEventRow, SupabaseDashboardData } from "../../lib/supabaseData";
 import { LoadStatus } from "../components/LoadStatus";
 import { useDashboard } from "../../lib/useDashboard";
@@ -26,54 +26,11 @@ const askKuberQuestions = [
   "Should I worry about the news?",
 ];
 
-const periods = ["1M", "3M", "YTD", "1Y", "All"];
-
 function getTimeGreeting(): string {
   const h = new Date().getHours();
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
-}
-
-function buildJourneyDataForPeriod(totalValue: number, period: string): { month: string; value: number }[] {
-  switch (period) {
-    case "1M": {
-      const ratios = [0.974, 0.981, 0.986, 0.992, 0.996, 1.0];
-      const labels = ["Apr 7", "Apr 11", "Apr 15", "Apr 21", "Apr 28", "May 2"];
-      return labels.map((month, i) => ({ month, value: Math.round(totalValue * ratios[i]) }));
-    }
-    case "3M": {
-      const ratios = [0.952, 0.961, 0.969, 0.974, 0.979, 0.983, 0.986, 0.990, 0.993, 0.996, 0.998, 1.0];
-      const labels = ["Feb 3", "Feb 10", "Feb 17", "Feb 24", "Mar 3", "Mar 10", "Mar 17", "Mar 24", "Apr 7", "Apr 14", "Apr 21", "May 2"];
-      return labels.map((month, i) => ({ month, value: Math.round(totalValue * ratios[i]) }));
-    }
-    case "YTD": {
-      const ratios = [0.931, 0.958, 0.972, 0.986, 1.0];
-      const labels = ["Jan", "Feb", "Mar", "Apr", "May"];
-      return labels.map((month, i) => ({ month, value: Math.round(totalValue * ratios[i]) }));
-    }
-    case "All": {
-      const ratios = [0.58, 0.61, 0.64, 0.68, 0.73, 0.76, 0.79, 0.81, 0.83, 0.87, 0.84, 0.9, 0.94, 0.97, 0.985, 1.0, 0.992];
-      const labels = ["Jan 24", "Mar", "May", "Jul", "Sep", "Nov", "Jan 25", "Mar", "May", "Jul", "Sep", "Nov", "Jan 26", "Feb", "Mar", "Apr", "May"];
-      return labels.map((month, i) => ({ month, value: Math.round(totalValue * ratios[i]) }));
-    }
-    default: {
-      // 1Y
-      const ratios = [0.81, 0.83, 0.85, 0.87, 0.86, 0.84, 0.9, 0.94, 0.97, 0.985, 1.0, 0.992];
-      const labels = ["Jun 25", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan 26", "Feb", "Mar", "Apr", "May"];
-      return labels.map((month, i) => ({ month, value: Math.round(totalValue * ratios[i]) }));
-    }
-  }
-}
-
-function periodGainLabel(totalValue: number, period: string): { amount: string; percent: string; positive: boolean } {
-  const firstRatios: Record<string, number> = { "1M": 0.974, "3M": 0.952, YTD: 0.931, "1Y": 0.81, All: 0.58 };
-  const firstRatio = firstRatios[period] ?? 0.81;
-  const startValue = Math.round(totalValue * firstRatio);
-  const gain = totalValue - startValue;
-  const pct = ((gain / startValue) * 100).toFixed(2);
-  const abs = formatUsd(Math.abs(gain));
-  return { amount: `${gain >= 0 ? "+" : "-"}${abs}`, percent: `${gain >= 0 ? "+" : ""}${pct}%`, positive: gain >= 0 };
 }
 
 /** Ties a headline to what the user actually holds. */
@@ -91,7 +48,7 @@ function connectorFor(event: MarketEventRow | undefined, data: SupabaseDashboard
 
 export default function HomePage() {
   const { data, failed } = useDashboard();
-  const [period, setPeriod] = useState("1Y");
+  const [period, setPeriod] = useState<Period>("1Y");
   if (!data) {
     return (
       <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
@@ -104,12 +61,16 @@ export default function HomePage() {
   const profile = mapDashboardToUserProfile(data);
   const health = computePortfolioHealth(portfolio, profile);
   const totalValue = portfolio.summary.total_value;
-  const dayChange = describeDayChange(portfolio.summary.day_change_value, portfolio.summary.day_change_percent);
+  const dayChange = describeDayChange(
+    portfolio.summary.day_change_value,
+    portfolio.summary.day_change_percent,
+    String(data.portfolio.summary.day_change_as_of ?? portfolio.as_of),
+  );
   const events = data.marketEvents.slice(0, 2);
   const firstName = data.profile.name.split(/\s+/)[0] || "there";
   const greeting = getTimeGreeting();
-  const chartData = buildJourneyDataForPeriod(totalValue, period);
-  const gain = periodGainLabel(totalValue, period);
+  const { total_invested: invested, total_returns: returns, returns_percent: returnsPercent } = portfolio.summary;
+  const chartData = exampleHistory(invested, totalValue, period, new Date(portfolio.as_of));
 
   return (
     <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
@@ -128,7 +89,7 @@ export default function HomePage() {
             >
               <div className="mb-3 flex items-center gap-2">
                 <span className="text-xs uppercase tracking-[0.14em]" style={{ color: colors.textMuted }}>
-                  Portfolio as of {formatDay(portfolio.as_of)}
+                  Portfolio as of {formatMoment(portfolio.as_of)}
                 </span>
               </div>
               <h1
@@ -170,12 +131,12 @@ export default function HomePage() {
               <div className="text-2xl font-semibold" style={{ color: colors.text, fontFamily: typography.serif }}>
                 {formatUsd(totalValue)}
               </div>
-              <div className="mt-0.5 text-sm" style={{ color: gain.positive ? colors.green : colors.textMuted }}>
-                {gain.amount} ({gain.percent})
+              <div className="mt-0.5 text-sm" style={{ color: returns > 0 ? colors.green : colors.textMuted }}>
+                {formatUsd(Math.abs(returns))} ({Math.abs(returnsPercent).toFixed(2)}%) {returns < 0 ? "less" : "more"} than you put in
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              {periods.map((item) => (
+              {PERIODS.map((item) => (
                 <button
                   key={item}
                   type="button"
@@ -191,7 +152,7 @@ export default function HomePage() {
 
           <JourneyAreaChart data={chartData} />
           <p className="mt-3 text-xs" style={{ color: colors.textMuted }}>
-            Example history for the demo, scaled to today&apos;s value. It is not a record of real performance.
+            Example history. The line runs from what you put in to today&apos;s value, but the path between is made up.
           </p>
         </section>
 

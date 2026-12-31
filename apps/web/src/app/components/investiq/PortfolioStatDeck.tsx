@@ -2,7 +2,7 @@
 
 import { TrendingDown, TrendingUp, Minus } from "lucide-react";
 import { motion } from "framer-motion";
-import { colors, typography } from "@investiq/ui/tokens";
+import { colors, fitScoreColor, typography } from "@investiq/ui/tokens";
 import type { DayChange } from "../../../lib/dayChange";
 import { formatUsd } from "../../../lib/format";
 import { investiqCardStyle } from "../../../lib/investiqUi";
@@ -60,7 +60,7 @@ export function PortfolioStatDeck({
 }: PortfolioStatDeckProps) {
   const changeColor = { muted: colors.textMuted, good: colors.green, bad: colors.coral }[dayChange.tone];
   const ChangeIcon = { up: TrendingUp, down: TrendingDown, flat: Minus }[dayChange.direction];
-  const gaugeColor = healthScore >= 80 ? colors.green : healthScore >= 60 ? colors.amber : colors.coral;
+  const gaugeColor = fitScoreColor(healthScore);
 
   return (
     <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
@@ -106,7 +106,7 @@ export function PortfolioStatDeck({
           }}
         >
           <div className="mb-1 flex items-center justify-between text-sm">
-            <span style={{ color: colors.textMuted }}>Today&apos;s Change</span>
+            <span style={{ color: colors.textMuted }}>{dayChange.label}</span>
             <motion.div
               initial={{ scale: 0.7, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}

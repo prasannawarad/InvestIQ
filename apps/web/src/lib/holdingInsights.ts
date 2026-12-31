@@ -1,6 +1,6 @@
 /** Plain sentences about one holding, worked out from saved data. Nothing here is estimated by an AI. */
 import type { Portfolio, UserProfile } from "@investiq/data";
-import { computeGoalImpact } from "@investiq/engine";
+import { computeGoalImpact, FLAT_TAX_RATE } from "@investiq/engine";
 import { formatUsd } from "./format";
 import type { GlossaryTerm } from "./glossary";
 import type { HoldingRow } from "./supabaseData";
@@ -45,17 +45,16 @@ export function costBasisText(holding: HoldingRow): string {
   return `Bought at ${price} on average, ${percent > 0 ? "up" : "down"} ${Math.abs(percent).toFixed(1)}%`;
 }
 
-export function taxText(holding: HoldingRow, now = new Date()): string {
+/** Same flat estimate as the rebalance plan, so the two pages agree. */
+export function taxText(holding: HoldingRow): string {
   const gain = holding.unrealized_pnl;
   if (gain < 0) return `Selling all of it now would be a loss of about ${formatUsd(-gain)}, so there is no gain to tax.`;
   if (Math.round(gain) === 0) return "Selling now would create almost no gain, so little or no tax.";
-  const bought = purchaseDate(holding);
-  const base = `Selling all of it now would create a gain of about ${formatUsd(gain)}`;
-  if (!bought) return `${base}.`;
-  const longTerm = now.getTime() - bought.getTime() >= 365 * DAY_MS;
-  return longTerm
-    ? `${base}. You have held it for over a year, so the lower long-term tax rate usually applies.`
-    : `${base}. You have held it for under a year, so it is usually taxed like income.`;
+  return (
+    `Selling all of it now would create a gain of about ${formatUsd(gain)}. ` +
+    `We estimate the tax at ${FLAT_TAX_RATE * 100}% of the gain, about ${formatUsd(gain * FLAT_TAX_RATE)}. ` +
+    "Your real rate depends on your income and how long you have held it."
+  );
 }
 
 /** What the engine expects for each goal if this holding were moved to cash. */
