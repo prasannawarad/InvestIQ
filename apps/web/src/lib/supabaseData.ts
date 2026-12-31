@@ -112,7 +112,8 @@ export async function getDashboardData(client: SupabaseClient, userId: string): 
       .from("profiles")
       .select("id,app_user_id,name,age,occupation,location,currency,financial_context,risk_profile,preferences")
       .eq("id", userId)
-      .single(),
+      .single()
+      .retry(false), // the first query: if the database is down, say so now and not after 7 seconds of retries
     "profiles"
   )) as ProfileRow;
 
