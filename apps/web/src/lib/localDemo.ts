@@ -44,6 +44,9 @@ const builtForDemo = resolveDemoMode({
 /** Fixed when the page loads, so switching the demo on or off reloads the page. */
 export const isLocalDemoMode = builtForDemo || choseDemo();
 
+/** A full page load on purpose: a client-side route change would keep modules that already read the old mode. */
+const loadPage = (path: string) => window.location.assign(path);
+
 export function startVisitorDemo() {
   try {
     window.localStorage.setItem(VISITOR_DEMO_KEY, "1");
@@ -51,14 +54,14 @@ export function startVisitorDemo() {
     return;
   }
   writeDemoSessionFlag(true);
-  window.location.href = "/home"; // a full load, so every module reads the new mode
+  loadPage("/home");
 }
 
 /** Returns true when it reloaded the page, back to the real sign-in. */
 export function leaveVisitorDemo(): boolean {
   if (builtForDemo || !choseDemo()) return false;
   window.localStorage.removeItem(VISITOR_DEMO_KEY);
-  window.location.href = "/"; // a full load, so every module reads the new mode
+  loadPage("/");
   return true;
 }
 

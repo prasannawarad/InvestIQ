@@ -88,7 +88,7 @@ export function ReviewDialog({
       </h3>
       <p className="mt-1 text-sm">{hint}</p>
       <p className="mt-5 text-xs" style={{ color: colors.textMuted }}>
-        These are made-up investments. Confirming updates your InvestIQ portfolio and does not buy anything.
+        These are made-up investments.
       </p>
       <NoRealTrades className="mt-4" />
     </Modal>

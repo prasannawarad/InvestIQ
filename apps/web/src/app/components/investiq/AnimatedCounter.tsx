@@ -1,6 +1,6 @@
 "use client";
 
-import { animate } from "framer-motion";
+import { animate, useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 
 interface AnimatedCounterProps {
@@ -19,6 +19,7 @@ export function AnimatedCounter({
   style,
 }: AnimatedCounterProps) {
   const [display, setDisplay] = useState(0);
+  const reduceMotion = useReducedMotion();
   const prevRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -34,7 +35,7 @@ export function AnimatedCounter({
 
   return (
     <span className={`tabular-nums ${className ?? ""}`} style={style}>
-      {format(display)}
+      {format(reduceMotion ? value : display)}
     </span>
   );
 }
