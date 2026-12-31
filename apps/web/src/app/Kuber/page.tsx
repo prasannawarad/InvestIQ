@@ -10,6 +10,7 @@ import { colors, fitScoreColor, radii, typography } from "@investiq/ui/tokens";
 import { applyDiscoveryCommit } from "../../lib/applyDiscoveryCommit";
 import { maxAdd } from "../../lib/discovery";
 import { formatUsd } from "../../lib/format";
+import { LoadStatus } from "../components/LoadStatus";
 import { useDashboard } from "../../lib/useDashboard";
 import { PortfolioChangedError, userMessage } from "../../lib/userError";
 import {
@@ -273,9 +274,7 @@ export default function KuberPage() {
   if (!data || !userId) {
     return (
       <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
-        <p style={{ color: failed ? colors.coral : colors.textMuted }}>
-          {failed ? "We could not load your portfolio. Please refresh the page." : "Loading..."}
-        </p>
+        <LoadStatus failed={failed} what="your portfolio" />
       </main>
     );
   }

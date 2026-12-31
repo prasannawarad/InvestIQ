@@ -4,14 +4,15 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../../../lib/supabase";
 import { DEMO_USER } from "../../../lib/demoUser";
-import { createDemoSession, isLocalDemoMode, readDemoSessionFlag, writeDemoSessionFlag } from "../../../lib/localDemo";
+import { authMessage, SIGN_IN_UNREACHABLE } from "../../../lib/authError";
+import { createDemoSession, isLocalDemoMode, leaveVisitorDemo, readDemoSessionFlag, writeDemoSessionFlag } from "../../../lib/localDemo";
 
 type AuthContextValue = {
   user: User | null;
   session: Session | null;
   isAuthenticated: boolean;
   loading: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<{ error: string | null }>;
   signInWithPassword: (email: string, password: string) => Promise<{ error: string | null }>;
   signUpWithPassword: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
@@ -69,13 +70,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           writeDemoSessionFlag(true);
           setSession(createDemoSession());
           setLoading(false);
-          return;
+          return { error: null };
+        }
+        // Google sign-in leaves this page, so check first: otherwise the visitor lands on a browser error page.
+        try {
+          await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()}/auth/v1/health`, {
+            mode: "no-cors",
+            signal: AbortSignal.timeout(6_000),
+          });
+        } catch {
+          return { error: SIGN_IN_UNREACHABLE };
         }
         const redirectTo = `${window.location.origin}/home`;
-        await supabase.auth.signInWithOAuth({
+        const { error } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: { redirectTo },
         });
+        return { error: error ? authMessage(error) : null };
       },
       signInWithPassword: async (email: string, password: string) => {
         if (isLocalDemoMode) {
@@ -91,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { error: null };
         }
         const { error } = await supabase.auth.signInWithPassword({ email, password });
-        return { error: error?.message ?? null };
+        return { error: error ? authMessage(error) : null };
       },
       signUpWithPassword: async (email: string, password: string) => {
         if (isLocalDemoMode) {
@@ -107,11 +118,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { error: null };
         }
         const { error } = await supabase.auth.signUp({ email, password });
-        return { error: error?.message ?? null };
+        return { error: error ? authMessage(error) : null };
       },
       signOut: async () => {
         if (isLocalDemoMode) {
           writeDemoSessionFlag(false);
+          if (leaveVisitorDemo()) return;
           setSession(null);
           setLoading(false);
           return;

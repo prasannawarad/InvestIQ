@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   if (!body.ok) return body.response;
   const { recommendation, scenario, stream, demoSnapshot } = body.data;
 
-  const context = await resolveKuberContext(demoSnapshot);
+  const { context, source } = await resolveKuberContext(demoSnapshot);
   const options = kuberOptions(request, { temperature: 0.4, maxTokens: 700 });
-  return kuberResponse(narrate(recommendation, context, { ...options, scenario }), stream);
+  return kuberResponse(narrate(recommendation, context, { ...options, scenario }), stream, source);
 }

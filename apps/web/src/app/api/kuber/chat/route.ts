@@ -1,7 +1,6 @@
 import { chat } from "@investiq/kuber";
 import { corsPreflight, parseBody } from "../../../../lib/apiRequest";
 import { demoFixtureContext, kuberOptions, kuberResponse, resolveKuberContext } from "../../../../lib/kuberRoute";
-import { isLocalDemoMode } from "../../../../lib/localDemo";
 import { ChatRequestSchema, type ReadingContext } from "../../../../lib/requestSchemas";
 
 export const OPTIONS = corsPreflight;
@@ -30,13 +29,14 @@ export async function POST(request: Request) {
   const { messages, mode = "floating", stream, context: page, demoSnapshot } = body.data;
 
   const knownSurface = mode === "extension" || mode === "floating";
-  const userContext = await resolveKuberContext(demoSnapshot);
-  const context = userContext ?? (knownSurface ? demoFixtureContext : undefined);
+  let { context, source } = await resolveKuberContext(demoSnapshot);
+  // The extension runs on other sites, where no InvestIQ sign-in is sent. It shows a note with these answers.
+  if (!context && mode === "extension") ({ context, source } = { context: demoFixtureContext, source: "example" });
 
   const notes: string[] = [];
   if (!context) {
     notes.push("No portfolio is available for this request. Do not mention specific holdings, weights or amounts.");
-  } else if (isLocalDemoMode || !userContext) {
+  } else if (source === "example") {
     notes.push("This is InvestIQ's demo profile and portfolio, not a real account.");
   } else {
     notes.push("Amounts come from the user's saved InvestIQ portfolio. They are not live prices.");
@@ -45,5 +45,5 @@ export async function POST(request: Request) {
   if (reading) notes.push(reading);
 
   const options = kuberOptions(request, { temperature: 0.45, maxTokens: 900 });
-  return kuberResponse(chat(messages, context, { ...options, supplementalSystemBlocks: notes }), stream);
+  return kuberResponse(chat(messages, context, { ...options, supplementalSystemBlocks: notes }), stream, source);
 }

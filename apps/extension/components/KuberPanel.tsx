@@ -9,6 +9,8 @@ export type PanelChatMessage = {
   text: string;
   /** Written in advance, not by the live model. */
   prepared?: boolean;
+  /** The live model used the example portfolio, because the extension cannot see the user's account. */
+  example?: boolean;
 };
 
 const demoExplanation =
@@ -125,8 +127,12 @@ export function KuberPanel({
               <div key={message.id} style={styles.messageRowLeft}>
                 <div style={{ maxWidth: "100%", minWidth: 0 }}>
                   <div style={styles.bubbleKuber}>{message.text}</div>
-                  {message.prepared ? (
-                    <div style={styles.preparedNote}>Prepared answer. Live replies are unavailable right now.</div>
+                  {message.prepared || message.example ? (
+                    <div style={styles.preparedNote}>
+                      {message.prepared
+                        ? "Prepared answer. Live replies are unavailable right now."
+                        : "Based on the example portfolio, not your own account."}
+                    </div>
                   ) : null}
                   {canSpeak ? (
                     <div style={styles.kuberBubbleFooter}>

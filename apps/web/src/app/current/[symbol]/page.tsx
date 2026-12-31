@@ -17,27 +17,28 @@ import {
   taxText,
 } from "../../../lib/holdingInsights";
 import { investiqButtonStyle, investiqCardStyle } from "../../../lib/investiqUi";
+import { LoadStatus } from "../../components/LoadStatus";
 import { useDashboard } from "../../../lib/useDashboard";
+import { decodeSymbol } from "../../../lib/decodeSymbol";
 import { JargonStat } from "../../components/JargonStat";
 
 export default function HoldingDetailPage() {
   const { symbol } = useParams<{ symbol: string }>();
   const { data, failed } = useDashboard();
-  const wanted = decodeURIComponent(String(symbol ?? "")).toLowerCase();
+  const wanted = decodeSymbol(symbol).toLowerCase();
   const holding = data?.holdings.find((item) => item.symbol.toLowerCase() === wanted);
 
   if (!data || !holding) {
-    const message = failed
-      ? "We could not load this holding. Please refresh the page."
-      : data
-        ? "You do not own this one. It may have been sold in a rebalance."
-        : "Loading holding details...";
     return (
       <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
         <BackLink />
-        <p className="mt-6" style={{ color: failed ? colors.coral : colors.textMuted }}>
-          {message}
-        </p>
+        <div className="mt-6">
+          {data ? (
+            <p style={{ color: colors.textMuted }}>You do not own this one. It may have been sold in a rebalance.</p>
+          ) : (
+            <LoadStatus failed={failed} what="this holding" loading="Loading holding details..." />
+          )}
+        </div>
       </main>
     );
   }

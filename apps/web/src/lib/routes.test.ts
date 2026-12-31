@@ -54,7 +54,7 @@ describe("Kuber routes with no keys", () => {
 
     const sse = await route(post({ ...body, stream: true }));
     expect(sse.headers.get("content-type")).toContain("text/event-stream");
-    expect(await streamKuberReply(sse)).toEqual({ text: buffered.message, fallback: true });
+    expect(await streamKuberReply(sse)).toMatchObject({ text: buffered.message, fallback: true });
   });
 
   it("speak says voice is unavailable", async () => {
@@ -77,7 +77,7 @@ describe("portfolio snapshot", () => {
 
   it("uses the browser's numbers in demo mode", async () => {
     const groq = fakeGroq("Hi.");
-    expect(await (await chat(post({ ...ask, demoSnapshot: snapshot }))).json()).toEqual({ message: "Hi.", fallback: false });
+    expect(await (await chat(post({ ...ask, demoSnapshot: snapshot }))).json()).toEqual({ message: "Hi.", fallback: false, portfolio: "example" });
     expect(groq.system()).toContain("USD 7777");
     expect(groq.system()).toContain("demo profile");
   });
@@ -88,16 +88,38 @@ describe("portfolio snapshot", () => {
     expect(groq.system()).toContain("USD 5000");
   });
 
-  it("is ignored when Supabase is configured", async () => {
-    vi.resetModules();
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://abcdefgh.supabase.co");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "real-looking-key");
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const groq = fakeGroq("Hi.");
-    const { POST } = await import("../app/api/kuber/chat/route");
-    await POST(post({ ...ask, demoSnapshot: snapshot }));
-    expect(groq.system()).not.toContain("7777");
-    vi.resetModules();
+  describe("when Supabase is configured but nobody is signed in", () => {
+    async function supabaseChat(body: object) {
+      vi.resetModules();
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://abcdefgh.supabase.co");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "real-looking-key");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const groq = fakeGroq("Hi.");
+      const { POST } = await import("../app/api/kuber/chat/route");
+      const reply = await streamKuberReply(await POST(post({ ...ask, stream: true, ...body })));
+      vi.resetModules();
+      return { reply, system: groq.system() };
+    }
+
+    it("the web app gets a general answer that says so, not the example portfolio", async () => {
+      const { reply, system } = await supabaseChat({ mode: "floating" });
+      expect(reply.portfolio).toBe("none");
+      expect(system).not.toContain("Priya");
+      expect(system).toContain("No portfolio is available");
+    });
+
+    it("the extension answers from the example portfolio and says so", async () => {
+      const { reply, system } = await supabaseChat({ mode: "extension" });
+      expect(reply.portfolio).toBe("example");
+      expect(system).toContain("demo profile");
+    });
+
+    it("a visitor who chose the demo keeps the numbers on their screen", async () => {
+      const { reply, system } = await supabaseChat({ mode: "floating", demoSnapshot: snapshot });
+      expect(reply.portfolio).toBe("example");
+      expect(system).toContain("USD 7777");
+      expect(system).toContain("demo profile");
+    });
   });
 
   it("lets narration quote the snapshot's total and blocks other totals", async () => {

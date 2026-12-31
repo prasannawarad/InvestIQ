@@ -373,7 +373,7 @@ function InvestiqBubbleApp({
           }),
         });
 
-        const { text, fallback } = await streamKuberReply(response);
+        const { text, fallback, portfolio } = await streamKuberReply(response);
         setMessages((previous) => {
           const withKuber = [
             ...previous,
@@ -382,6 +382,7 @@ function InvestiqBubbleApp({
               speaker: "kuber",
               text,
               prepared: fallback,
+              example: portfolio === "example",
             } satisfies PanelChatMessage,
           ];
           messagesRef.current = withKuber;

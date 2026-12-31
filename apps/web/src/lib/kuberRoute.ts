@@ -5,6 +5,7 @@ import demoPortfolio from "@investiq/data/fixtures/portfolio.json";
 import demoUserProfile from "@investiq/data/fixtures/user_profile.json";
 import { collectReply, type KuberContext, type KuberEvent, type KuberOptions, type KuberWireEvent } from "@investiq/kuber";
 import { corsHeaders } from "./apiRequest";
+import { withDeadline } from "./deadline";
 import { mapDashboardToMarketContext, mapDashboardToPortfolio, mapDashboardToUserProfile } from "./engineAdapter";
 import { isLocalDemoMode } from "./localDemo";
 import { allowLlmCall, clientKey } from "./rateLimit";
@@ -18,26 +19,35 @@ export const demoFixtureContext: KuberContext = {
   marketContext: demoMarketContext as MarketContext,
 };
 
+/** `source` travels with the reply, so the screen can say when an answer is not about the user's own money. */
+export type KuberData = { context: KuberContext | undefined; source: "own" | "example" | "none" };
+
 /**
- * Demo mode: the browser's snapshot, or the fixtures. Otherwise: the signed-in user's rows, or undefined.
- * A snapshot sent to a Supabase deployment is ignored, so nobody can supply their own "portfolio" there.
+ * A snapshot comes only from a browser in demo mode. It is always labelled as the example portfolio, and
+ * it shapes nothing but that browser's own reply. Without one: the signed-in user's rows, or no portfolio.
  */
-export async function resolveKuberContext(snapshot: DemoSnapshot | undefined): Promise<KuberContext | undefined> {
-  if (isLocalDemoMode) return snapshot ?? demoFixtureContext;
+export async function resolveKuberContext(snapshot: DemoSnapshot | undefined): Promise<KuberData> {
+  if (snapshot) return { context: snapshot, source: "example" };
+  if (isLocalDemoMode) return { context: demoFixtureContext, source: "example" };
   try {
-    const client = await createSupabaseRouteClient();
-    const { data } = await client.auth.getUser();
-    if (!data.user) return undefined;
-    const dashboard = await getDashboardData(client, data.user.id);
-    return {
+    const dashboard = await withDeadline(signedInDashboard(), 4_000);
+    if (!dashboard) return { context: undefined, source: "none" };
+    const context = {
       userProfile: mapDashboardToUserProfile(dashboard),
       portfolio: mapDashboardToPortfolio(dashboard),
       marketContext: mapDashboardToMarketContext(dashboard),
     };
+    return { context, source: "own" };
   } catch (error) {
     console.warn("[kuber] no portfolio context:", error instanceof Error ? error.message : "unknown error");
-    return undefined;
+    return { context: undefined, source: "none" };
   }
+}
+
+async function signedInDashboard() {
+  const client = await createSupabaseRouteClient();
+  const { data } = await client.auth.getUser();
+  return data.user ? getDashboardData(client, data.user.id) : null;
 }
 
 export function kuberOptions(request: Request, tuning: { temperature: number; maxTokens: number }): KuberOptions {
@@ -50,13 +60,20 @@ export function kuberOptions(request: Request, tuning: { temperature: number; ma
   };
 }
 
-/** SSE when the caller asked for it, otherwise `{ message, fallback }`. */
-export async function kuberResponse(events: AsyncGenerator<KuberEvent>, stream: boolean | undefined): Promise<Response> {
-  if (!stream) return Response.json(await collectReply(events), { headers: corsHeaders });
+/** SSE when the caller asked for it, otherwise `{ message, fallback, portfolio }`. */
+export async function kuberResponse(
+  events: AsyncGenerator<KuberEvent>,
+  stream: boolean | undefined,
+  portfolio: KuberData["source"],
+): Promise<Response> {
+  if (!stream) return Response.json({ ...(await collectReply(events)), portfolio }, { headers: corsHeaders });
 
   const encoder = new TextEncoder();
   const send = (event: KuberWireEvent) => encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
   const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(send({ portfolio }));
+    },
     async pull(controller) {
       const { done, value } = await events.next();
       if (done) {

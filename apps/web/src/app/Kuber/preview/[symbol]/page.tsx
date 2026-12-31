@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense } from "react";
 import { colors, typography } from "@investiq/ui/tokens";
+import { decodeSymbol } from "../../../../lib/decodeSymbol";
 import PreviewDetail from "./PreviewDetail";
 
 function LoadingShell({ rawSymbol }: { rawSymbol: string }) {
@@ -14,7 +15,7 @@ function LoadingShell({ rawSymbol }: { rawSymbol: string }) {
           ← Back to Kuber
         </Link>
         <p className="mt-6" style={{ color: colors.textMuted, fontFamily: typography.sans }}>
-          Loading {decodeURIComponent(rawSymbol).toUpperCase()}…
+          Loading {decodeSymbol(rawSymbol).toUpperCase()}…
         </p>
       </div>
     </main>
@@ -27,7 +28,7 @@ export default function KuberPreviewPage() {
 
   return (
     <Suspense fallback={<LoadingShell rawSymbol={rawSymbol} />}>
-      <PreviewDetail symbol={decodeURIComponent(rawSymbol)} />
+      <PreviewDetail symbol={decodeSymbol(rawSymbol)} />
     </Suspense>
   );
 }

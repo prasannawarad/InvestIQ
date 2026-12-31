@@ -5,6 +5,7 @@ import { colors, typography } from "@investiq/ui/tokens";
 import { investiqCardStyle, investiqFieldStyle } from "../lib/investiqUi";
 import { useAuth } from "./components/auth/AuthProvider";
 import { InvestiqButton } from "./components/investiq/InvestiqButton";
+import { TryDemoButton } from "./components/TryDemoButton";
 import { DEMO_USER } from "../lib/demoUser";
 import { isLocalDemoMode } from "../lib/localDemo";
 
@@ -33,6 +34,13 @@ export default function LoginPage() {
     setPending(false);
   };
 
+  const onGoogle = async () => {
+    setError(null);
+    setPending(true);
+    setError((await signInWithGoogle()).error);
+    setPending(false);
+  };
+
   return (
     <main className="flex min-h-screen items-center justify-center px-6 py-10">
       <section className="w-full max-w-[460px] p-8" style={{ ...investiqCardStyle(), boxSizing: "border-box" }}>
@@ -43,36 +51,38 @@ export default function LoginPage() {
           Sign in to continue to your portfolio dashboard.
         </p>
 
-        <div
-          className="mb-4 rounded-lg border p-3 text-xs"
-          style={{ backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }}
-        >
-          <div className="mb-1" style={{ fontWeight: 600 }}>
-            Demo account
-          </div>
-          {isLocalDemoMode ? (
+        {isLocalDemoMode ? (
+          <div
+            className="mb-4 rounded-lg border p-3 text-xs"
+            style={{ backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }}
+          >
+            <div className="mb-1" style={{ fontWeight: 600 }}>
+              Demo account
+            </div>
             <div className="mb-2" style={{ color: colors.textMuted }}>
               This is a demo with an example portfolio. Your changes stay in this browser.
             </div>
-          ) : null}
-          <div>Email: {DEMO_USER.email}</div>
-          <div>Password: {DEMO_USER.password}</div>
-          <button
-            type="button"
-            className="mt-2 underline"
-            style={{ color: colors.accent }}
-            onClick={() => {
-              setMode("signin");
-              setEmail(DEMO_USER.email);
-              setPassword(DEMO_USER.password);
-              setError(null);
-            }}
-          >
-            Use demo credentials
-          </button>
-        </div>
+            <div>Email: {DEMO_USER.email}</div>
+            <div>Password: {DEMO_USER.password}</div>
+            <button
+              type="button"
+              className="mt-2 underline"
+              style={{ color: colors.accent }}
+              onClick={() => {
+                setMode("signin");
+                setEmail(DEMO_USER.email);
+                setPassword(DEMO_USER.password);
+                setError(null);
+              }}
+            >
+              Use demo credentials
+            </button>
+          </div>
+        ) : (
+          <TryDemoButton className="mb-4 w-full" />
+        )}
 
-        <InvestiqButton variant="secondary" fullWidth className="mb-4" onClick={() => void signInWithGoogle()}>
+        <InvestiqButton variant="secondary" fullWidth className="mb-4" disabled={pending} onClick={() => void onGoogle()}>
           {isLocalDemoMode ? "Enter demo account" : "Continue with Google"}
         </InvestiqButton>
 

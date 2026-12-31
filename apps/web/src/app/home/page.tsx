@@ -14,6 +14,7 @@ import { describeDayChange, healthSentence } from "../../lib/dayChange";
 import { formatUsd } from "../../lib/format";
 import { formatDay } from "../../lib/profileForm";
 import type { HoldingRow, MarketEventRow, SupabaseDashboardData } from "../../lib/supabaseData";
+import { LoadStatus } from "../components/LoadStatus";
 import { useDashboard } from "../../lib/useDashboard";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../lib/engineAdapter";
 import { computeFitScore, computePortfolioHealth } from "@investiq/engine";
@@ -94,9 +95,7 @@ export default function HomePage() {
   if (!data) {
     return (
       <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
-        <p className="text-sm" style={{ color: failed ? colors.coral : colors.textMuted }}>
-          {failed ? "We could not load your portfolio. Please refresh the page." : "Loading your portfolio..."}
-        </p>
+        <LoadStatus failed={failed} what="your portfolio" loading="Loading your portfolio..." />
       </main>
     );
   }

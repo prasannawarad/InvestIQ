@@ -6,6 +6,7 @@ import { computeFitScore } from "@investiq/engine";
 import { colors, typography } from "@investiq/ui/tokens";
 import { mapDashboardToPortfolio, mapDashboardToUserProfile } from "../../lib/engineAdapter";
 import { investiqTabStyle } from "../../lib/investiqUi";
+import { LoadStatus } from "../components/LoadStatus";
 import { useDashboard } from "../../lib/useDashboard";
 import { HoldingCard } from "../components/HoldingCard";
 
@@ -48,13 +49,11 @@ export default function CurrentPage() {
         ))}
       </div>
 
-      {!profile || shown.length === 0 ? (
-        <p className="text-sm" style={{ color: failed ? colors.coral : colors.textMuted }}>
-          {failed
-            ? "We could not load your holdings. Please refresh the page."
-            : profile
-              ? "You do not own any of these yet."
-              : "Loading your holdings..."}
+      {!profile ? (
+        <LoadStatus failed={failed} what="your holdings" loading="Loading your holdings..." />
+      ) : shown.length === 0 ? (
+        <p className="text-sm" style={{ color: colors.textMuted }}>
+          You do not own any of these yet.
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">

@@ -31,6 +31,8 @@ type ChatRow = {
   content: string;
   /** The reply was prepared in advance, not written by the live model. */
   fallback?: boolean;
+  /** The live model answered without the user's portfolio. */
+  general?: boolean;
 };
 
 function getFirstName(fullName: string | null | undefined): string {
@@ -251,9 +253,9 @@ export function FloatingKuber() {
       setIsSending(true);
 
       const replyId = `kuber-${Date.now()}`;
-      const showReply = (content: string, fallback: boolean) => {
+      const showReply = (content: string, fallback: boolean, general = false) => {
         const others = chatRef.current.filter((row) => row.id !== replyId);
-        const updated: ChatRow[] = [...others, { id: replyId, role: "kuber", content, fallback }];
+        const updated: ChatRow[] = [...others, { id: replyId, role: "kuber", content, fallback, general }];
         chatRef.current = updated;
         setChatMessages(updated);
       };
@@ -269,7 +271,7 @@ export function FloatingKuber() {
               classified: { badgeLabel: "In InvestIQ app" },
             },
           },
-          (reply) => showReply(reply.text, reply.fallback),
+          (reply) => showReply(reply.text, reply.fallback, reply.portfolio === "none"),
         );
       } catch {
         showReply(kuberFallbackReply(trimmed), true);
@@ -438,9 +440,11 @@ export function FloatingKuber() {
                                   >
                                     {chat.content}
                                   </div>
-                                  {chat.fallback ? (
+                                  {chat.fallback || chat.general ? (
                                     <div className="mt-1 text-[11px]" style={{ color: colors.textMuted }}>
-                                      Prepared answer. Live replies are unavailable right now.
+                                      {chat.fallback
+                                        ? "Prepared answer. Live replies are unavailable right now."
+                                        : "General answer. I could not load your portfolio just now."}
                                     </div>
                                   ) : null}
                                   {chat.role === "kuber" && voiceEnabled ? (

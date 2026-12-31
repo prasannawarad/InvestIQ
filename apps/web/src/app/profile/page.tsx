@@ -2,6 +2,7 @@
 
 import { colors, typography } from "@investiq/ui/tokens";
 import { investiqCardStyle } from "../../lib/investiqUi";
+import { LoadStatus } from "../components/LoadStatus";
 import { useDashboard } from "../../lib/useDashboard";
 import { FinancialSection } from "./FinancialSection";
 import { GoalsSection } from "./GoalsSection";
@@ -12,9 +13,7 @@ export default function ProfilePage() {
   if (!data || !userId) {
     return (
       <main className="px-4 py-10 sm:px-6 md:ml-60 md:px-8 md:py-12">
-        <p style={{ color: failed ? colors.coral : colors.textMuted }}>
-          {failed ? "We could not load your profile. Please refresh the page." : "Loading profile..."}
-        </p>
+        <LoadStatus failed={failed} what="your profile" loading="Loading profile..." />
       </main>
     );
   }

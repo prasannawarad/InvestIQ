@@ -4,6 +4,7 @@ import { DEMO_USER } from "./demoUser";
 const PLACEHOLDER_URL_MARKERS = ["your-project-ref", "your_", "placeholder", "example-investiq", "example.com"];
 const PLACEHOLDER_KEYS = ["demo-anon-key", "your-public-anon-key"];
 const STORAGE_KEY = "investiq-local-demo-session";
+const VISITOR_DEMO_KEY = "investiq-visitor-demo";
 
 function looksLikeRealSupabaseUrl(url: string | undefined): boolean {
   const value = url?.trim();
@@ -23,12 +24,43 @@ export function resolveDemoMode(env: { url?: string; anonKey?: string; force?: s
   return !(looksLikeRealSupabaseUrl(env.url) && looksLikeRealSupabaseKey(env.anonKey));
 }
 
+/** True after a visitor to a site with real accounts pressed "Try the demo". Always false on the server. */
+function choseDemo(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(VISITOR_DEMO_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 // Next.js inlines NEXT_PUBLIC_* only when each one is written out in full.
-export const isLocalDemoMode = resolveDemoMode({
+const builtForDemo = resolveDemoMode({
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
   anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   force: process.env.NEXT_PUBLIC_DEMO_MODE,
 });
+
+/** Fixed when the page loads, so switching the demo on or off reloads the page. */
+export const isLocalDemoMode = builtForDemo || choseDemo();
+
+export function startVisitorDemo() {
+  try {
+    window.localStorage.setItem(VISITOR_DEMO_KEY, "1");
+  } catch {
+    return;
+  }
+  writeDemoSessionFlag(true);
+  window.location.assign("/home");
+}
+
+/** Returns true when it reloaded the page, back to the real sign-in. */
+export function leaveVisitorDemo(): boolean {
+  if (builtForDemo || !choseDemo()) return false;
+  window.localStorage.removeItem(VISITOR_DEMO_KEY);
+  window.location.assign("/");
+  return true;
+}
 
 export function isDemoUserId(userId: string | null | undefined): boolean {
   return userId === DEMO_USER.uuid;
