@@ -126,7 +126,7 @@ Three surfaces, one agent — **do not conflate them**:
 
 ### Number Check on Narration
 
-`packages/kuber/src/figures.ts` holds narration back until a sentence is complete, then checks every dollar, percent and month figure against the recommendation, scenario and portfolio (allowing rounding). One unknown figure stops the stream and the client gets `describeRecommendation()`, which is written by code. So narration streams by sentence, not by word, and a wrong figure is never shown. It does **not** check which holding a figure is attached to, or words like "half". Chat and jargon rely on the prompt alone.
+`packages/kuber/src/figures.ts` holds narration back until a sentence is complete, then checks its dollar, percent and time figures, bare numbers, "from A to B" order, sooner/later, and simple buy/sell/tax claims against the engine result and portfolio. Anything it cannot check ("half", weeks, other currencies) is refused. One refusal stops the stream and the client gets `describeRecommendation()`, written by code. It is a filter, not a proof: a real figure in the wrong role can still pass. Chat and jargon rely on the prompt alone.
 
 ### Floating Widget — Prompt Routing
 
