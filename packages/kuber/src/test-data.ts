@@ -11,6 +11,6 @@ export const recommendation: RebalanceRecommendation = {
   after_allocation: { equity: 58.97, debt: 31.03, gold: 5, cash: 5 },
   tax_cost_usd: 2.51,
   fees_usd: 0,
-  goal_impacts: [{ goal_id: "g", goal_name: "House down payment", delta_months: 2 }],
+  goal_impacts: [{ goal_id: "g", goal_name: "House down payment", delta_months: 2, monthly_saving: 250, months_needed: 90, months_left: 30 }],
   rationale_summary: "Routine drift rebalance.",
 };

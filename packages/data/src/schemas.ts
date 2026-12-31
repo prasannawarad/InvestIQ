@@ -131,6 +131,9 @@ export const GoalImpactSchema = z.object({
   goal_id: z.string(),
   goal_name: z.string(),
   delta_months: z.number(), // positive = goal pushed back, negative = brought closer
+  monthly_saving: z.number(), // this goal's part of the user's monthly savings
+  months_needed: z.number().nullable(), // with the new mix; null = not reachable within 100 years
+  months_left: z.number(), // until the target date
 });
 
 export const RebalanceRecommendationSchema = z.object({

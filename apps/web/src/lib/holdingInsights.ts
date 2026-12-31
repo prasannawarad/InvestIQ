@@ -70,6 +70,7 @@ export function goalText(holding: HoldingRow, portfolio: Portfolio, profile: Use
       { ...trade, action: "buy", symbol: "CASH_RESERVE" },
     ],
     profile.goals,
+    profile.financial_context.monthly_savings_capacity,
   );
   const moved = impacts.filter((impact) => impact.delta_months !== 0);
   if (moved.length === 0) return "Moving all of it to cash would not change your goal dates, on our estimate.";
@@ -77,7 +78,7 @@ export function goalText(holding: HoldingRow, portfolio: Portfolio, profile: Use
     const months = Math.abs(delta_months);
     return `${goal_name} about ${months} month${months === 1 ? "" : "s"} ${delta_months > 0 ? "later" : "sooner"}`;
   });
-  return `If you moved all of it to cash, you would reach ${parts.join(" and ")}, on our estimate.`;
+  return `If you moved all of it to cash, you would reach ${parts.join(" and ")}, on our estimate. Cash usually grows more slowly.`;
 }
 
 const VIEWS: Record<string, { bulls: string; bears: string }> = {

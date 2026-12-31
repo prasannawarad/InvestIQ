@@ -8,6 +8,7 @@ import {
   simulateScenario,
   type DiscoveryFilters,
 } from "./index";
+import { splitSavings } from "./goal-impact";
 
 function assert(condition: unknown, message: string): void {
   if (!condition) {
@@ -166,8 +167,31 @@ function testComputeFitScore(): void {
 }
 
 function testComputeGoalImpact(): void {
-  const impacts = computeGoalImpact(samplePortfolio, [], sampleGoals);
+  const impacts = computeGoalImpact(samplePortfolio, [], sampleGoals, 25000);
   assert(impacts.length === sampleGoals.length, "goal impacts should align with goals");
+  assert(impacts.every((i) => i.delta_months === 0), "no trades means no change");
+
+  const goal = (patch: Partial<Goal>): Goal => ({ ...sampleGoals[0], target_amount: 1200, current_progress: 0, target_date: "2027-06-01", ...patch });
+  const cash = { ...samplePortfolio, holdings: [{ ...samplePortfolio.holdings[0], asset_class: "cash" as const }] };
+  const today = new Date("2026-12-01T00:00:00Z");
+  const [house] = computeGoalImpact(cash, [], [goal({})], 100, today);
+  assert(house.months_needed === 12, "100 a month reaches 1200 in 12 months, using the real savings");
+  assert(house.months_left === 6, "June is 6 months away");
+  assert(computeGoalImpact(cash, [], [goal({})], 0, today)[0].months_needed === null, "saving nothing never reaches it");
+  assert(
+    splitSavings([goal({}), goal({ priority: "medium" }), goal({ priority: "low" }), goal({ current_progress: 1200 })], 600).join() === "300,200,100,0",
+    "savings are shared 3:2:1 by priority and finished goals get nothing"
+  );
+  const steadier = computeGoalImpact(
+    samplePortfolio,
+    [
+      { action: "sell", symbol: "NIFTY50_INDEX", name: "", amount_usd: 300000, reason: "" },
+      { action: "buy", symbol: "CASH_RESERVE", name: "", amount_usd: 300000, reason: "" },
+    ],
+    sampleGoals,
+    25000
+  );
+  assert(steadier.every((i) => i.delta_months > 0), "less in stocks means goals come later");
 }
 
 function testGenerateMatches(): void {

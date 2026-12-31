@@ -28,7 +28,7 @@ describe("holding insights", () => {
   it("asks the engine about goals and handles having none", () => {
     const portfolio = mapDashboardToPortfolio(data);
     const profile = mapDashboardToUserProfile(data);
-    expect(goalText(get("AAPL"), portfolio, profile)).toMatch(/on our estimate\.$/);
+    expect(goalText(get("AAPL"), portfolio, profile)).toMatch(/on our estimate\. Cash usually grows more slowly\.$/);
     expect(goalText(get("AAPL"), portfolio, { ...profile, goals: [] })).toContain("Add a goal");
   });
 

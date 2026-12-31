@@ -7,7 +7,8 @@ import type {
   GoalImpact,
   RebalanceRecommendation,
 } from "@investiq/data";
-import { ASSET_CLASSES, PLAIN_NAMES, getStarterHolding, type AssetClass } from "./asset-classes";
+import { ASSET_CLASSES, PLAIN_NAMES, getStarterHolding, type AssetClass, type ClassAmounts } from "./asset-classes";
+import { goalImpacts, monthsBetween } from "./goal-impact";
 import { classCents, planTrades, toUsd, type RebalanceSource } from "./plan-trades";
 import { INVEST_UNIVERSE, type UniverseCandidate } from "./universe";
 
@@ -37,17 +38,9 @@ export interface ScenarioResult {
   scenario: ScenarioName;
   projected_total_value: number;
   projected_allocation: Record<string, number>;
-  goal_impacts: GoalImpact[];
   needs_action: boolean;
   human_summary: string; // engine-generated one-liner; Kuber rephrases
 }
-
-const EXPECTED_ANNUAL_RETURNS: Record<AssetClass, number> = {
-  equity: 0.08,
-  debt: 0.06,
-  gold: 0.04,
-  cash: 0.01,
-};
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -82,26 +75,9 @@ function getClassValues(portfolio: Portfolio): Record<AssetClass, number> {
   return { equity: share("equity"), debt: share("debt"), gold: share("gold"), cash: share("cash") };
 }
 
-function monthsBetween(asOfIso: string, targetIso: string): number {
-  const start = new Date(asOfIso);
-  const end = new Date(targetIso);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return 0;
-
-  const yearDiff = end.getUTCFullYear() - start.getUTCFullYear();
-  const monthDiff = end.getUTCMonth() - start.getUTCMonth();
-  let result = yearDiff * 12 + monthDiff;
-  if (end.getUTCDate() > start.getUTCDate()) result += 1;
-  return Math.max(0, result);
-}
-
 function tradeAssetClass(symbol: string, portfolio: Portfolio): AssetClass {
   const holding = portfolio.holdings.find((item) => item.symbol === symbol);
   return holding?.asset_class ?? getStarterHolding(symbol)?.asset_class ?? "equity";
-}
-
-function buildGoalList(portfolio: Portfolio): Goal[] {
-  const maybePortfolioWithGoals = portfolio as unknown as { goals?: Goal[] };
-  return maybePortfolioWithGoals.goals ?? [];
 }
 
 export function simulateScenario(
@@ -148,7 +124,6 @@ export function simulateScenario(
     nextClassValues.equity + nextClassValues.debt + nextClassValues.gold + nextClassValues.cash;
   const projectedAllocation = normalizeAllocation(nextClassValues);
   const lossPercent = originalTotal <= 0 ? 0 : ((projectedTotal - originalTotal) / originalTotal) * 100;
-  const goalImpacts = computeGoalImpact(portfolio, [], buildGoalList(portfolio));
 
   const needsAction =
     scenario === "market-drop-30" ||
@@ -171,7 +146,6 @@ export function simulateScenario(
     scenario,
     projected_total_value: round2(projectedTotal),
     projected_allocation: projectedAllocation,
-    goal_impacts: goalImpacts,
     needs_action: needsAction,
     human_summary: humanSummary,
   };
@@ -181,27 +155,31 @@ export function simulateScenario(
 // Rebalance
 // ---------------------------------------------------------------------------
 
+function valuesAfter(portfolio: Portfolio, trades: Trade[]): ClassAmounts {
+  const values = getClassValues(portfolio);
+  for (const trade of trades) {
+    const key = tradeAssetClass(trade.symbol, portfolio);
+    values[key] = Math.max(0, values[key] + (trade.action === "sell" ? -trade.amount_usd : trade.amount_usd));
+  }
+  return values;
+}
+
 /** Suggests trades that close part of the gap to `target`. See `plan-trades.ts` for the rules. */
 export function recommendRebalance(
   portfolio: Portfolio,
   target: Record<string, number>,
-  source: RebalanceSource
+  source: RebalanceSource,
+  money?: { goals: Goal[]; monthlySavings: number }
 ): RebalanceRecommendation {
   const { trades, taxCents } = planTrades(portfolio, target, source);
-  const before = getClassValues(portfolio);
-  const after = { ...before };
-  for (const trade of trades) {
-    after[tradeAssetClass(trade.symbol, portfolio)] += trade.action === "sell" ? -trade.amount_usd : trade.amount_usd;
-  }
-
   return {
     source,
     trades,
-    before_allocation: normalizeAllocation(before),
-    after_allocation: normalizeAllocation(after),
+    before_allocation: normalizeAllocation(getClassValues(portfolio)),
+    after_allocation: normalizeAllocation(valuesAfter(portfolio, trades)),
     tax_cost_usd: toUsd(taxCents),
     fees_usd: 0,
-    goal_impacts: computeGoalImpact(portfolio, trades, buildGoalList(portfolio)),
+    goal_impacts: money ? computeGoalImpact(portfolio, trades, money.goals, money.monthlySavings) : [],
     rationale_summary:
       source === "panic"
         ? "A few careful moves toward a steadier mix."
@@ -224,7 +202,7 @@ function fitParts(holding: Holding, userProfile: UserProfile) {
 
   const now = new Date();
   const nearestGoalMonths = userProfile.goals.reduce((min, goal) => {
-    const months = monthsBetween(now.toISOString(), goal.target_date);
+    const months = monthsBetween(now, goal.target_date);
     return Math.min(min, months > 0 ? months : min);
   }, Number.POSITIVE_INFINITY);
 
@@ -377,103 +355,15 @@ export function computePortfolioHealth(
 // Goal impact
 // ---------------------------------------------------------------------------
 
+/** Only the change in mix matters here. Tax is left out because it is tiny next to the goals. */
 export function computeGoalImpact(
   portfolio: Portfolio,
   trades: Trade[],
-  goals: Goal[]
+  goals: Goal[],
+  monthlySavings: number,
+  today = new Date()
 ): GoalImpact[] {
-  if (goals.length === 0) return [];
-
-  const currentValues = getClassValues(portfolio);
-  const projectedValues = { ...currentValues };
-
-  for (const trade of trades) {
-    const assetClass = tradeAssetClass(trade.symbol, portfolio);
-    if (trade.action === "sell") {
-      projectedValues[assetClass] = Math.max(0, projectedValues[assetClass] - trade.amount_usd);
-    } else {
-      projectedValues[assetClass] += trade.amount_usd;
-    }
-  }
-
-  const currentAllocation = normalizeAllocation(currentValues);
-  const projectedAllocation = normalizeAllocation(projectedValues);
-
-  const currentReturn =
-    (currentAllocation.equity / 100) * EXPECTED_ANNUAL_RETURNS.equity +
-    (currentAllocation.debt / 100) * EXPECTED_ANNUAL_RETURNS.debt +
-    (currentAllocation.gold / 100) * EXPECTED_ANNUAL_RETURNS.gold +
-    (currentAllocation.cash / 100) * EXPECTED_ANNUAL_RETURNS.cash;
-
-  const projectedReturn =
-    (projectedAllocation.equity / 100) * EXPECTED_ANNUAL_RETURNS.equity +
-    (projectedAllocation.debt / 100) * EXPECTED_ANNUAL_RETURNS.debt +
-    (projectedAllocation.gold / 100) * EXPECTED_ANNUAL_RETURNS.gold +
-    (projectedAllocation.cash / 100) * EXPECTED_ANNUAL_RETURNS.cash;
-
-  function estimateRequiredContribution(
-    principal: number,
-    targetAmount: number,
-    months: number,
-    annualReturn: number
-  ): number {
-    if (months <= 0 || principal >= targetAmount) return 0;
-    const monthlyRate = annualReturn / 12;
-    if (Math.abs(monthlyRate) < 1e-9) {
-      return Math.max(0, (targetAmount - principal) / months);
-    }
-
-    const growth = (1 + monthlyRate) ** months;
-    const numerator = (targetAmount - principal * growth) * monthlyRate;
-    const denominator = growth - 1;
-    if (Math.abs(denominator) < 1e-9) return 0;
-    return Math.max(0, numerator / denominator);
-  }
-
-  function monthsToReachTarget(
-    principal: number,
-    targetAmount: number,
-    monthlyContribution: number,
-    annualReturn: number
-  ): number {
-    if (principal >= targetAmount) return 0;
-    const monthlyRate = annualReturn / 12;
-    let value = principal;
-    for (let month = 1; month <= 1200; month += 1) {
-      value = value * (1 + monthlyRate) + monthlyContribution;
-      if (value >= targetAmount) return month;
-    }
-    return 1200;
-  }
-
-  return goals.map((goal) => {
-    const monthsWindow = monthsBetween(portfolio.as_of, goal.target_date);
-    const requiredContribution = estimateRequiredContribution(
-      goal.current_progress,
-      goal.target_amount,
-      Math.max(1, monthsWindow),
-      currentReturn
-    );
-
-    const beforeMonths = monthsToReachTarget(
-      goal.current_progress,
-      goal.target_amount,
-      requiredContribution,
-      currentReturn
-    );
-    const afterMonths = monthsToReachTarget(
-      goal.current_progress,
-      goal.target_amount,
-      requiredContribution,
-      projectedReturn
-    );
-
-    return {
-      goal_id: goal.goal_id,
-      goal_name: goal.name,
-      delta_months: afterMonths - beforeMonths,
-    };
-  });
+  return goalImpacts(goals, monthlySavings, getClassValues(portfolio), valuesAfter(portfolio, trades), today);
 }
 
 export type DiscoveryFilters = {

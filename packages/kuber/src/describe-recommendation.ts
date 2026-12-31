@@ -21,7 +21,8 @@ function goalSentence(goals: RebalanceRecommendation["goal_impacts"]): string {
     const months = Math.abs(g.delta_months);
     return `${g.goal_name} about ${months} month${months === 1 ? "" : "s"} ${g.delta_months > 0 ? "later" : "sooner"}`;
   });
-  return `On our estimate, you would reach ${joinList(parts)}.`;
+  const why = moved.every((g) => g.delta_months > 0) ? " That is because steadier investments usually grow more slowly than stocks." : "";
+  return `On our estimate, you would reach ${joinList(parts)}.${why}`;
 }
 
 /** Plain-language summary written by code from the engine result. Used whenever the model cannot narrate. */

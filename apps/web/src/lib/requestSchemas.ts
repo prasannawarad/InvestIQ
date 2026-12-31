@@ -101,14 +101,15 @@ export const SpeakRequestSchema = z.object({
 
 export const RebalanceRequestSchema = z.object({
   portfolio: BoundedPortfolioSchema,
-  goals: GoalsSchema.optional(),
+  goals: GoalsSchema.default([]),
+  /** What the user puts aside each month. Goal dates depend on it. */
+  monthly_savings: z.number().min(0).default(0),
   source: z.enum(["drift", "scenario", "panic"]).default("drift"),
   target: z.record(z.number()).optional(),
 });
 
 export const ScenarioRequestSchema = z.object({
   portfolio: BoundedPortfolioSchema,
-  goals: GoalsSchema.default([]),
   scenario: ScenarioNameSchema.default("market-drop-20"),
 });
 

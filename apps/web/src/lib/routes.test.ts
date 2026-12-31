@@ -150,8 +150,9 @@ describe("abuse protection", () => {
 
 describe("engine routes", () => {
   it("returns goal impacts when goals are sent, and keeps the purchase date for tax", async () => {
-    const res = await rebalance(post({ portfolio, target, source: "panic", goals: userProfile.goals }));
+    const res = await rebalance(post({ portfolio, target, source: "panic", goals: userProfile.goals, monthly_savings: 500 }));
     const body = (await res.json()) as { recommendation: typeof recommendation };
+    expect(body.recommendation.goal_impacts.map((g) => g.monthly_saving)).toEqual([250, 250]);
     expect(body.recommendation.goal_impacts).toHaveLength(2);
     expect(body.recommendation.tax_cost_usd).toBe(recommendation.tax_cost_usd);
     expect(body.recommendation.tax_cost_usd).toBeGreaterThan(0);

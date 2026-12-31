@@ -19,6 +19,7 @@ import { getDashboardData } from "../../lib/supabaseData";
 import { KuberOrb } from "../components/investiq/KuberOrb";
 import { describeRecommendation } from "@investiq/kuber";
 import { streamNarration } from "../../lib/kuberClient";
+import { assumptionText, paceText, shiftText } from "../../lib/goalPace";
 import { formatUsd } from "../../lib/format";
 import { useKuberVoice } from "../../lib/useKuberVoice";
 import { PortfolioChangedError, userMessage } from "../../lib/userError";
@@ -39,15 +40,12 @@ type RebalanceModel = {
   afterData: Slice[];
   trades: RebalanceRecommendation["trades"];
   goalImpacts: RebalanceRecommendation["goal_impacts"];
+  monthlySavings: number;
   taxCost: number;
   fees: number;
   /** Plain summary written by code. Shown until, or instead of, the live narration. */
   engineSummary: string;
 };
-
-function monthsText(months: number): string {
-  return `${months} month${months === 1 ? "" : "s"}`;
-}
 
 function sourceFromMode(mode: Mode): RebalanceSource {
   if (mode === "Panic") return "panic";
@@ -167,6 +165,7 @@ function RebalancePageContent() {
             source,
             target: targetAllocation,
             goals: userProfile.goals,
+            monthly_savings: userProfile.financial_context.monthly_savings_capacity,
           }),
         });
 
@@ -184,7 +183,6 @@ function RebalancePageContent() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               portfolio,
-              goals: userProfile.goals,
               scenario: selectedScenario,
             }),
           });
@@ -210,6 +208,7 @@ function RebalancePageContent() {
           afterData: allocationPieData(recommendation.after_allocation, afterTotal),
           trades: recommendation.trades,
           goalImpacts: recommendation.goal_impacts,
+          monthlySavings: userProfile.financial_context.monthly_savings_capacity,
           taxCost: recommendation.tax_cost_usd,
           fees: recommendation.fees_usd,
           engineSummary: describeRecommendation(recommendation, scenario ?? undefined),
@@ -504,29 +503,24 @@ function RebalancePageContent() {
                 <span style={{ color: colors.text }}>{formatUsd(model.fees)}</span>
               </div>
             </div>
-            <div className="space-y-2 text-sm">
-              {model.goalImpacts.map((impact) => (
-                <div className="flex justify-between" key={impact.goal_id}>
-                  <span style={{ color: colors.textMuted }}>{impact.goal_name}</span>
-                  <span
-                    style={{
-                      color:
-                        impact.delta_months < 0
-                          ? colors.green
-                          : impact.delta_months > 0
-                            ? colors.amber
-                            : colors.text,
-                    }}
-                  >
-                    {impact.delta_months === 0
-                      ? "unchanged"
-                      : impact.delta_months < 0
-                        ? `about ${monthsText(-impact.delta_months)} sooner`
-                        : `about ${monthsText(impact.delta_months)} later`}
-                  </span>
-                </div>
-              ))}
-            </div>
+            {model.goalImpacts.length > 0 ? (
+              <div className="space-y-4 text-sm">
+                {model.goalImpacts.map((impact) => (
+                  <div key={impact.goal_id}>
+                    <div className="flex justify-between gap-4">
+                      <span style={{ color: colors.text }}>{impact.goal_name}</span>
+                      <span className="shrink-0" style={{ color: impact.delta_months > 0 ? colors.amber : impact.delta_months < 0 ? colors.green : colors.textMuted }}>
+                        {shiftText(impact.delta_months)}
+                      </span>
+                    </div>
+                    <p className="mt-1" style={{ color: colors.textMuted }}>{paceText(impact)}</p>
+                  </div>
+                ))}
+                <p style={{ color: colors.textMuted }}>
+                  {assumptionText(model.monthlySavings, model.goalImpacts.some((impact) => impact.delta_months > 0))}
+                </p>
+              </div>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-4">
